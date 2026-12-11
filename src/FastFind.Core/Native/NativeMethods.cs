@@ -32,6 +32,32 @@ internal static unsafe class NativeMethods
     public static extern bool DeviceIoControl(SafeFileHandle hDevice, uint dwIoControlCode, void* lpInBuffer,
         uint nInBufferSize, void* lpOutBuffer, uint nOutBufferSize, out uint lpBytesReturned, IntPtr lpOverlapped);
 
+    private const uint FILE_FLAG_BACKUP_SEMANTICS = 0x02000000;
+
+    [StructLayout(LayoutKind.Sequential, Pack = 4)] // the three times are pairs of 32-bit values in Windows' own layout
+    private struct BY_HANDLE_FILE_INFORMATION
+    {
+        public uint FileAttributes;
+        public long CreationTime, LastAccessTime, LastWriteTime;
+        public uint VolumeSerialNumber, FileSizeHigh, FileSizeLow, NumberOfLinks, FileIndexHigh, FileIndexLow;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GetFileInformationByHandle(SafeFileHandle hFile, out BY_HANDLE_FILE_INFORMATION lpFileInformation);
+
+    /// <summary>
+    /// The volume and file number of the folder a path leads to, following any links on the way, or "" if it cannot
+    /// be opened. Two paths, or one path at two moments, give the same answer only when they reach the same folder.
+    /// </summary>
+    public static string FolderIdentity(string path)
+    {
+        // No access is asked for beyond reading attributes, and nobody else is kept out, so this never gets in anything's way.
+        using var handle = CreateFileW(path, 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, IntPtr.Zero, OPEN_EXISTING,
+            FILE_FLAG_BACKUP_SEMANTICS, IntPtr.Zero);
+        if (handle.IsInvalid || !GetFileInformationByHandle(handle, out var info)) return "";
+        return $"{info.VolumeSerialNumber:X8}:{info.FileIndexHigh:X8}{info.FileIndexLow:X8}";
+    }
+
     /// <summary>Opens a raw volume handle such as \\.\C: (requires administrator rights).</summary>
     public static SafeFileHandle OpenVolume(char driveLetter)
     {

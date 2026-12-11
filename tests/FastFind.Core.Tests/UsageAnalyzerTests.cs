@@ -196,6 +196,30 @@ public class UsageAnalyzerTests
     }
 
     [Fact]
+    public void BinAndObjAreOnlyBuildOutputWhenTheyHoldWhatABuildLeaves()
+    {
+        var tree = new Disk()
+            .File(@"C:\src\app\.git\HEAD", 1)
+            // a project that keeps tools and data in folders with those names, and has never been built here
+            .File(@"C:\src\app\tools\tools.csproj", 1)
+            .File(@"C:\src\app\tools\bin\nuget.exe", 80)
+            .File(@"C:\src\app\tools\obj\models\scene.dat", 70)
+            // a built project, with a bin that holds something other than what it builds
+            .File(@"C:\src\app\api\api.csproj", 1)
+            .File(@"C:\src\app\api\bin\deploy.exe", 90)
+            .File(@"C:\src\app\api\obj\Debug\net10.0\api.csproj.FileListAbsolute.txt", 60)
+            // and one whose output sits several folders down, under its own name
+            .File(@"C:\src\app\web\web.csproj", 1)
+            .File(@"C:\src\app\web\bin\x64\Release\net10.0\win-x64\web.dll", 75)
+            .Build();
+        var report = UsageAnalyzer.Analyze(tree, Env);
+
+        var offered = report.Candidates.Where(c => c.Safety == CleanupSafety.Rebuildable).SelectMany(c => c.Nodes).Select(tree.GetPath).OrderBy(p => p).ToArray();
+        Assert.Equal(new[] { @"C:\src\app\api\obj", @"C:\src\app\web\bin" }, offered);
+        Assert.Contains("its obj folder.", report.Candidates.Single(c => c.Nodes.Select(tree.GetPath).Contains(@"C:\src\app\api\obj")).Detail);
+    }
+
+    [Fact]
     public void WindowsOwnFilesAreLeftToWindowsTools()
     {
         var tree = Machine();

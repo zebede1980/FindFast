@@ -179,6 +179,8 @@ public static class UsageAnalyzer
     };
 
     private static readonly string[] ProjectFiles = { "csproj", "vbproj", "fsproj", "vcxproj", "sqlproj" };
+    /// <summary>What a project builds: found in a bin folder under the project's own name, it shows the folder is that project's output.</summary>
+    private static readonly string[] OutputFiles = { "dll", "exe", "pdb", "lib", "dacpac" };
     private static readonly HashSet<string> InstallerExtensions = new(StringComparer.OrdinalIgnoreCase) { "exe", "msi", "msix", "msixbundle", "appx", "iso", "img" };
 
     public static UsageReport Analyze(SizeTree tree, UsageEnvironment env)
@@ -428,7 +430,8 @@ public static class UsageAnalyzer
         /// Build output and node_modules folders in the user's own projects. Only inside a git working copy: that is
         /// what says "this is source someone builds", as opposed to a released package or a vendor's sample that
         /// happens to ship with folders of the same names and cannot be rebuilt. Never looked for inside Windows,
-        /// program folders, application data or dot-folders, for the same reason.
+        /// program folders, application data or dot-folders, for the same reason. A bin or obj folder must also hold
+        /// what a build leaves there (see <see cref="IsBuildOutput"/>): the name alone does not make it build output.
         /// </summary>
         private void DeveloperFolders()
         {
@@ -449,14 +452,15 @@ public static class UsageAnalyzer
             while (stack.Count > 0)
             {
                 var (folder, inRepository) = stack.Pop();
-                bool hasPackageJson = false, hasProject = false;
+                bool hasPackageJson = false;
+                List<string>? projects = null;
                 foreach (int child in _tree.Children(folder))
                 {
                     // A .git folder marks a working copy; a .git file marks a worktree or submodule of one.
                     if (_tree.Name(child).Equals(".git", StringComparison.OrdinalIgnoreCase)) inRepository = true;
                     if (_tree.IsDirectory(child)) continue;
                     if (_tree.Name(child).Equals("package.json", StringComparison.OrdinalIgnoreCase)) hasPackageJson = true;
-                    else if (Array.IndexOf(ProjectFiles, _tree.Extension(child)) >= 0) hasProject = true;
+                    else if (Array.IndexOf(ProjectFiles, _tree.Extension(child)) >= 0) (projects ??= new()).Add(Path.GetFileNameWithoutExtension(_tree.Name(child)));
                     // While here: big files nobody has touched for years.
                     if (_tree.Size(child) >= 250 * MB && _tree.ModifiedFileTime(child) > 0 && _tree.ModifiedFileTime(child) < oldCutoff) old.Add(child);
                 }
@@ -471,7 +475,7 @@ public static class UsageAnalyzer
                         if (inRepository && hasPackageJson) modules.Add((child, folder));
                         continue; // never looked inside: what is in there belongs to the packages
                     }
-                    if (inRepository && hasProject && (name.Equals("bin", StringComparison.OrdinalIgnoreCase) || name.Equals("obj", StringComparison.OrdinalIgnoreCase)))
+                    if (inRepository && projects != null && IsBuildOutput(child, name, projects))
                     {
                         (output ??= new()).Add(child);
                         continue;
@@ -493,7 +497,9 @@ public static class UsageAnalyzer
 
             var bigBuilds = builds.Where(b => b.Nodes.Sum(_tree.Size) >= 50 * MB).OrderByDescending(b => b.Nodes.Sum(_tree.Size)).ToList();
             foreach (var (nodes, project) in bigBuilds.Take(listed))
-                Add("build:" + project, $"Build output of {_tree.Name(project)}", $"{_tree.GetPath(project)}: its bin and obj folders. Made again the next time the project is built.",
+                Add("build:" + project, $"Build output of {_tree.Name(project)}",
+                    $"{_tree.GetPath(project)}: its {string.Join(" and ", nodes.Select(_tree.Name).Order(StringComparer.OrdinalIgnoreCase))} folder{(nodes.Count == 1 ? "" : "s")}. "
+                    + "Made again the next time the project is built; anything you put in there by hand is not.",
                     CleanupSafety.Rebuildable, CleanupAction.Clear, nodes);
             var otherBuilds = builds.Except(bigBuilds.Take(listed)).SelectMany(b => b.Nodes).ToList();
             Add("build-rest", $"Build output of {builds.Count - Math.Min(listed, bigBuilds.Count):N0} more projects", "bin and obj folders beside project files. Made again when each project is next built.",
@@ -502,6 +508,47 @@ public static class UsageAnalyzer
             var largest = old.OrderByDescending(_tree.Size).Take(25).ToList();
             Add("old-large", "Large files not changed in over two years", $"{largest.Count:N0} files of 250 MB or more that have sat untouched since {_env.NowUtc.AddYears(-2):MMMM yyyy}. Worth a look; they may still matter.",
                 CleanupSafety.Review, CleanupAction.Show, largest);
+        }
+
+        /// <summary>
+        /// True when a bin or obj folder beside a project holds what a build leaves there: in obj, the records MSBuild
+        /// and NuGet keep for themselves; in bin, something named after the project (its program, library or symbols).
+        /// The name alone is not enough. A "bin" of scripts or tools that someone keeps beside a project is theirs,
+        /// checked in or not, and no build would bring it back.
+        /// </summary>
+        private bool IsBuildOutput(int folder, string name, List<string> projects)
+        {
+            if (name.Equals("obj", StringComparison.OrdinalIgnoreCase))
+                return Holds(folder, 5, file =>
+                {
+                    string n = _tree.Name(file);
+                    return n.Equals("project.assets.json", StringComparison.OrdinalIgnoreCase)
+                        || n.EndsWith(".FileListAbsolute.txt", StringComparison.OrdinalIgnoreCase)
+                        || n.EndsWith(".nuget.g.props", StringComparison.OrdinalIgnoreCase)
+                        || n.EndsWith(".nuget.dgspec.json", StringComparison.OrdinalIgnoreCase)
+                        || n.EndsWith(".tlog", StringComparison.OrdinalIgnoreCase);
+                });
+            if (name.Equals("bin", StringComparison.OrdinalIgnoreCase))
+                return Holds(folder, 6, file =>
+                {
+                    if (Array.IndexOf(OutputFiles, _tree.Extension(file)) < 0) return false;
+                    var stem = Path.GetFileNameWithoutExtension(_tree.Name(file).AsSpan());
+                    foreach (string project in projects)
+                        if (stem.Equals(project, StringComparison.OrdinalIgnoreCase)) return true;
+                    return false;
+                });
+            return false;
+        }
+
+        /// <summary>True when a file that <paramref name="isMark"/> accepts lies in the folder, or no more than <paramref name="depth"/> folders below it.</summary>
+        private bool Holds(int folder, int depth, Func<int, bool> isMark)
+        {
+            foreach (int child in _tree.Children(folder))
+            {
+                if (!_tree.IsDirectory(child)) { if (isMark(child)) return true; }
+                else if (depth > 0 && Holds(child, depth - 1, isMark)) return true;
+            }
+            return false;
         }
 
         private void WindowsManaged()

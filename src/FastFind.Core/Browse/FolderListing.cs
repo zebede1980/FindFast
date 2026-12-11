@@ -168,6 +168,17 @@ public static class PathUtil
     }
 
     /// <summary>True when <paramref name="path"/> is <paramref name="folder"/> or lies beneath it.</summary>
+    /// <summary>
+    /// Names the folder a path leads to right now, in a way that survives nothing but the folder itself: a different
+    /// folder put at the same path, or a link anywhere above that sends the path elsewhere, gives a different answer.
+    /// "" when the folder cannot be opened. Used to check, before deleting, that a path still means what it meant.
+    /// </summary>
+    public static string FolderIdentity(string folder)
+    {
+        try { return Native.NativeMethods.FolderIdentity(folder); }
+        catch (Exception) { return ""; }
+    }
+
     public static bool IsSameOrInside(string path, string folder)
     {
         string f = folder.TrimEnd('\\');

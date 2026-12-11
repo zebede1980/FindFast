@@ -7,15 +7,18 @@ namespace FastFind.App.Services;
 
 /// <summary>What a clean-up did.</summary>
 /// <param name="Removed">The files and folders that are gone, as nodes of the tree (a folder that went whole stands for everything in it).</param>
-/// <param name="Left">Files that stayed: in use, too new, or not allowed.</param>
+/// <param name="Left">Files that stayed: in use, too new, changed since they were measured, or not allowed.</param>
 /// <param name="Refused">Folders that were not touched at all, each with the reason.</param>
 public sealed record CleanupOutcome(long BytesFreed, int FilesDeleted, int Left, List<int> Removed, List<string> Refused);
 
 /// <summary>
 /// Deletes what a clean-up was approved to delete, and nothing else. It works from the tree that was measured and
-/// shown: only files that were counted are deleted, so anything that arrived since is left alone, as is any file in
-/// use. Every folder is checked again here, whatever the analysis said: never inside Windows, program folders or
-/// shared application data, never one of the user's main folders or anything above them, never through a link.
+/// shown: only files that were counted are deleted, so anything that arrived since is left alone (including a file
+/// that has changed, or been replaced under the same name), as is any file in use. Every folder is checked again
+/// here, whatever the analysis said: never inside Windows, program folders or shared application data, never one of
+/// the user's main folders or anything above them, never through a link, including one put in a folder's place
+/// further up after it was measured; and nothing at all if the measured folder's path no longer leads to the folder
+/// that was measured.
 /// Deletion is permanent (these are caches and rebuildable files; the Recycle Bin would only keep the space taken).
 /// </summary>
 public static class CleanupRunner
@@ -40,13 +43,33 @@ public static class CleanupRunner
             foreach (string personal in new[] { "Documents", "Desktop", "Pictures", "Music", "Videos", "OneDrive" })
                 if (PathUtil.IsSameOrInside(VolumeIndex.Combine(env.UserProfile, personal), path)) return "it is one of your main folders";
         }
+        // Measuring never goes through a link, so every folder on the way down to this one was a real folder then. If
+        // one of them is a link now, it was swapped in afterwards, and the same path leads somewhere nobody approved.
         try
         {
-            var attributes = File.GetAttributes(path);
-            if ((attributes & FileAttributes.ReparsePoint) != 0 && (attributes & FileAttributes.Directory) != 0) return "it is a link to somewhere else";
+            for (string? at = path; at != null; at = Path.GetDirectoryName(at))
+            {
+                // Stop at the measured folder: it, and everything above it, is answered for by MeasuredFolderRefusal.
+                if (!ReferenceEquals(at, path) && PathUtil.IsSameOrInside(treeRoot, at)) break;
+                var attributes = File.GetAttributes(at);
+                if ((attributes & FileAttributes.ReparsePoint) != 0 && (attributes & FileAttributes.Directory) != 0)
+                    return ReferenceEquals(at, path) ? "it is a link to somewhere else" : "it is now reached through a link to somewhere else";
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return "it can no longer be found"; }
         return null;
+    }
+
+    /// <summary>
+    /// Why nothing in a tree may be cleaned, or null when its paths can be trusted. Everything in the tree is found by
+    /// its path under the measured folder, so that path must still lead to the very folder that was measured: not to
+    /// another that has been put in its place, and not somewhere else through a link that has appeared above it. A
+    /// folder that was reached through a link when it was measured, and still is, is the same folder and is fine.
+    /// </summary>
+    public static string? MeasuredFolderRefusal(SizeTree tree)
+    {
+        string now = PathUtil.FolderIdentity(tree.RootPath);
+        return now.Length > 0 && now == tree.RootIdentity ? null : "the folder that was measured has been replaced, or its path now leads somewhere else";
     }
 
     private sealed class Run
@@ -72,12 +95,13 @@ public static class CleanupRunner
 
         public CleanupOutcome Execute(IReadOnlyList<int> nodes, bool contentsOnly)
         {
+            string? moved = MeasuredFolderRefusal(_tree);
             foreach (int node in nodes)
             {
                 if (_ct.IsCancellationRequested) break;
                 if (node <= SizeTree.Root || node >= _tree.Count || _tree.IsRemoved(node)) continue;
                 string path = _tree.GetPath(node);
-                if (Refusal(path, _tree.RootPath, _env) is { } reason)
+                if ((moved ?? Refusal(path, _tree.RootPath, _env)) is { } reason)
                 {
                     _refused.Add($"{path}: {reason}");
                     continue;
@@ -127,10 +151,17 @@ public static class CleanupRunner
             if (++_seen % 250 == 0) _progress?.Report(_seen);
             try
             {
-                if (_newest is { } newest)
+                var info = new FileInfo(path);
+                if (info.Exists)
                 {
-                    var info = new FileInfo(path);
-                    if (info.Exists && (info.LastWriteTimeUtc > newest || info.CreationTimeUtc > newest)) { _left++; return false; }
+                    if (_newest is { } newest && (info.LastWriteTimeUtc > newest || info.CreationTimeUtc > newest)) { _left++; return false; }
+                    // Written again, or replaced by something of the same name, since it was measured: not the file that was shown.
+                    if (!IsAsMeasured(node, info)) { _left++; return false; }
+                }
+                else if (Directory.Exists(path))
+                {
+                    _left++; // a folder has taken the file's place, and nobody measured that
+                    return false;
                 }
                 try { File.Delete(path); }
                 catch (UnauthorizedAccessException)
@@ -149,6 +180,18 @@ public static class CleanupRunner
             _deleted++;
             _removed.Add(node);
             return true;
+        }
+
+        /// <summary>
+        /// True when the file on disk still has the size and modified time it was measured with. The tree keeps nothing
+        /// else to know a file by, and a file that has been rewritten or swapped for another nearly always differs in one.
+        /// </summary>
+        private bool IsAsMeasured(int node, FileInfo info)
+        {
+            long modified = _tree.ModifiedFileTime(node);
+            if (modified != 0 && info.LastWriteTimeUtc.ToFileTimeUtc() != modified) return false;
+            // An online-only file is counted as taking no space, so its size in the tree says nothing about it.
+            return _tree.IsCloudOnly(node) || info.Length == _tree.Size(node);
         }
     }
 }

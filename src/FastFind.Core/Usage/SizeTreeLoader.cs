@@ -27,7 +27,7 @@ public static class SizeTreeLoader
         int total = set.Count;
         return await Task.Run(() =>
         {
-            var builder = new SizeTree.Builder(folder);
+            var builder = new SizeTree.Builder(folder).RememberRoot();
             for (int offset = 0; offset < total; offset += PageSize)
             {
                 ct.ThrowIfCancellationRequested();
@@ -56,7 +56,7 @@ public static class SizeTreeLoader
     /// </summary>
     public static SizeTree FromDisk(string folder, IProgress<SizeTreeProgress>? progress = null, CancellationToken ct = default)
     {
-        var builder = new SizeTree.Builder(folder);
+        var builder = new SizeTree.Builder(folder).RememberRoot();
         var options = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = 0, RecurseSubdirectories = false, ReturnSpecialDirectories = false };
         var pending = new Stack<(string Path, int Node)>();
         pending.Push((folder, SizeTree.Root));

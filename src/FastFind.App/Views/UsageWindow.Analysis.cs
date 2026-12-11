@@ -222,7 +222,7 @@ public partial class UsageWindow
             (Application.Current?.MainWindow as MainWindow)?.ViewModel.RefreshFolderViews();
 
             string message = outcome.FilesDeleted == 0 ? "Nothing could be cleared." : $"Cleared {SizeParser.Format(outcome.BytesFreed)} ({Count(outcome.FilesDeleted, "file")}).";
-            if (outcome.Left > 0) message += $" {Count(outcome.Left, "file")} in use{(minAgeDays > 0 ? " or too new" : "")} {(outcome.Left == 1 ? "was" : "were")} left.";
+            if (outcome.Left > 0) message += $" {Count(outcome.Left, "file")} {(outcome.Left == 1 ? "was" : "were")} left: in use{(minAgeDays > 0 ? ", too new" : "")} or changed since being measured.";
             if (outcome.Refused.Count > 0) message += $" {outcome.Refused.Count:N0} folder{(outcome.Refused.Count == 1 ? " was" : "s were")} not touched (see fastfind.log).";
             StatusText.Text = message;
         }

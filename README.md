@@ -95,14 +95,18 @@ the empty space stands in for the column headings. Each tab remembers which view
       confirmation; programs make these again as they need them.
     * *Can be rebuilt*: the NuGet, Gradle, Maven and Cargo stores, and `node_modules`, `bin` and `obj` folders, the
       last three only inside a git working copy (the same folder names inside a released package or an installed
-      program are part of that product and are never offered).
+      program are part of that product and are never offered). A `bin` or `obj` folder is only offered when it holds
+      what a build leaves there (the project's own program or library, MSBuild's and NuGet's records), not for its
+      name alone; anything you put in one by hand goes with it and is not made again.
     * *Windows looks after these*: update downloads, a previous Windows installation, system dumps, the hibernation
       file. FastFind does not delete these; it opens Disk Clean-up or gives you the command.
     * *Yours to review*: the Recycle Bin, installers and old items in Downloads, large files untouched for two
       years. These are only pointed out.
   * What a clean-up may touch is checked twice, by the analysis and again at the moment of deleting: never Windows,
     Program Files or ProgramData, never your profile, Documents, Downloads or anything above them, never through a
-    link, and only files that were measured and shown (anything that arrived since is left, as is anything in use).
+    link (including one put in a folder's place after measuring, in which case nothing there is touched), and only
+    files that were measured and shown
+    (anything that arrived, changed or was replaced since is left, as is anything in use).
     Clean-ups delete for good rather than to the Recycle Bin, and each one is written to `fastfind.log`.
 * **Duplicate files** (Ctrl+Shift+D, or right-click a folder or a drive): files with identical content, grouped, with
   the group wasting the most space at the top.

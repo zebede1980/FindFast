@@ -77,6 +77,12 @@ public sealed class SizeTree
     /// <summary>The folder the tree describes, e.g. "C:\" or "C:\Users\joe".</summary>
     public string RootPath { get; }
 
+    /// <summary>
+    /// Which folder <see cref="RootPath"/> led to when it was measured (see <see cref="PathUtil.FolderIdentity"/>), so
+    /// that a clean-up can tell if the path has since come to mean a different folder. "" for a tree not read from a disk.
+    /// </summary>
+    public string RootIdentity { get; internal init; } = "";
+
     /// <summary>Number of node slots, including any removed since the tree was built.</summary>
     public int Count { get; }
 
@@ -300,6 +306,7 @@ public sealed class SizeTree
         private int _lastFolderNode;
         private long _cloudBytes;
         private int _cloudFiles;
+        private string _rootIdentity = "";
 
         /// <param name="rootPath">The folder being measured, in normalised form (see <see cref="PathUtil.Normalize"/>).</param>
         public Builder(string rootPath)
@@ -409,8 +416,15 @@ public sealed class SizeTree
             return id;
         }
 
+        /// <summary>Notes which folder the root path leads to now, before it is read. Call this when measuring a real folder.</summary>
+        public Builder RememberRoot()
+        {
+            _rootIdentity = PathUtil.FolderIdentity(_root);
+            return this;
+        }
+
         public SizeTree Build()
             => new(_root, _names.Count, _names.ToArray(), _sizes.ToArray(), _modified.ToArray(), _parents.ToArray(), _extension.ToArray(), _flags.ToArray(),
-                _extensions.ToArray(), _cloudBytes, _cloudFiles);
+                _extensions.ToArray(), _cloudBytes, _cloudFiles) { RootIdentity = _rootIdentity };
     }
 }

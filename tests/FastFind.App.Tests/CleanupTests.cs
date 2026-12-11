@@ -151,9 +151,7 @@ public sealed class CleanupTests : IDisposable
         string precious = Write(@"elsewhere\precious.docx", 900);
         Write(@"Users\me\AppData\Local\Browser\Cache\data_0", 100);
         string link = Path.Combine(Cache, "linked");
-        using (var mklink = Process.Start(new ProcessStartInfo("cmd.exe", $"/c mklink /J \"{link}\" \"{Path.GetDirectoryName(precious)}\"") { CreateNoWindow = true, UseShellExecute = false })!)
-            mklink.WaitForExit();
-        if (!Directory.Exists(link)) return; // junctions not available here: nothing to test
+        if (!Junction(link, Path.GetDirectoryName(precious)!)) return; // junctions not available here: nothing to test
 
         var tree = SizeTreeLoader.FromDisk(_root);
         // The tree itself does not look through the link.
@@ -166,6 +164,118 @@ public sealed class CleanupTests : IDisposable
 
         // Nor may a link be the thing to clean.
         Assert.Contains("link", CleanupRunner.Refusal(link, _root, _env));
+    }
+
+    /// <summary>Makes <paramref name="link"/> a junction to <paramref name="target"/>. False where junctions cannot be made.</summary>
+    private static bool Junction(string link, string target)
+    {
+        using (var mklink = Process.Start(new ProcessStartInfo("cmd.exe", $"/c mklink /J \"{link}\" \"{target}\"") { CreateNoWindow = true, UseShellExecute = false })!)
+            mklink.WaitForExit();
+        return Directory.Exists(link);
+    }
+
+    [Fact]
+    public async Task AFolderSwappedForALinkFurtherUpAfterMeasuringIsNotFollowed()
+    {
+        // Somewhere else entirely that happens to have the same shape, down to the size and date of the file.
+        var when = DateTime.UtcNow.AddDays(-3);
+        string precious = Write(@"elsewhere\Cache\data_0", 100);
+        File.SetLastWriteTimeUtc(precious, when);
+        File.SetLastWriteTimeUtc(Write(@"Users\me\AppData\Local\Browser\Cache\data_0", 100), when);
+        var tree = SizeTreeLoader.FromDisk(_root);
+        int cache = tree.Find(Cache);
+
+        // After measuring, the folder above the cache is replaced by a link. The cache's own path still looks like a plain folder.
+        string browser = Path.GetDirectoryName(Cache)!;
+        Directory.Delete(browser, recursive: true);
+        if (!Junction(browser, Path.Combine(_root, "elsewhere"))) return;
+        Assert.True(Directory.Exists(Cache));
+
+        Assert.Contains("link", CleanupRunner.Refusal(Cache, _root, _env));
+        var outcome = await CleanupRunner.RunAsync(tree, new[] { cache }, contentsOnly: true, minAgeDays: 0, _env);
+
+        Assert.Equal(0, outcome.FilesDeleted);
+        Assert.Single(outcome.Refused);
+        Assert.Empty(outcome.Removed);
+        Assert.True(File.Exists(precious));
+    }
+
+    [Fact]
+    public async Task NothingIsCleanedWhenTheMeasuredFoldersPathLeadsToADifferentFolder()
+    {
+        var when = DateTime.UtcNow.AddDays(-3);
+        string browser = Path.GetDirectoryName(Cache)!, elsewhere = Path.Combine(_root, "elsewhere");
+        File.SetLastWriteTimeUtc(Write(@"Users\me\AppData\Local\Browser\Cache\data_0", 100), when);
+        File.SetLastWriteTimeUtc(Write(@"elsewhere\Cache\data_0", 100), when);
+        // The folder measured is the one about to be swapped, so there is no folder in between to notice a link in.
+        var tree = SizeTreeLoader.FromDisk(browser);
+        int cache = tree.Find(Cache);
+        Assert.Null(CleanupRunner.MeasuredFolderRefusal(tree));
+
+        // A different folder of the same shape, down to the size and date of its file, is put where the measured one was.
+        Directory.Delete(browser, recursive: true);
+        Directory.Move(elsewhere, browser);
+        var outcome = await CleanupRunner.RunAsync(tree, new[] { cache }, contentsOnly: true, minAgeDays: 0, _env);
+        Assert.Equal(0, outcome.FilesDeleted);
+        Assert.Single(outcome.Refused);
+        Assert.True(File.Exists(Path.Combine(Cache, "data_0")));
+
+        // The same through a link: the path now leads to that other folder, which lives somewhere else.
+        Directory.Move(browser, elsewhere);
+        if (!Junction(browser, elsewhere)) return;
+        outcome = await CleanupRunner.RunAsync(tree, new[] { cache }, contentsOnly: true, minAgeDays: 0, _env);
+        Assert.Equal(0, outcome.FilesDeleted);
+        Assert.Single(outcome.Refused);
+        Assert.True(File.Exists(Path.Combine(elsewhere, @"Cache\data_0")));
+    }
+
+    [Fact]
+    public async Task AFolderThatWasMeasuredThroughALinkCanStillBeCleaned()
+    {
+        // The link was there all along and the user chose to measure through it: the path means what it meant.
+        string real = Path.Combine(_root, "moved-to-another-drive"), linked = Path.Combine(_env.LocalAppData, "Browser");
+        string file = Write(@"moved-to-another-drive\Cache\data_0", 100);
+        Directory.CreateDirectory(_env.LocalAppData);
+        if (!Junction(linked, real)) return;
+
+        var tree = SizeTreeLoader.FromDisk(linked);
+        var outcome = await CleanupRunner.RunAsync(tree, new[] { tree.Find(Cache) }, contentsOnly: true, minAgeDays: 0, _env);
+
+        Assert.Empty(outcome.Refused);
+        Assert.Equal(1, outcome.FilesDeleted);
+        Assert.False(File.Exists(file));
+    }
+
+    [Fact]
+    public async Task AFileChangedOrReplacedSinceItWasMeasuredIsLeft()
+    {
+        string untouched = Write(@"Users\me\AppData\Local\Browser\Cache\data_0", 1000);
+        string rewritten = Write(@"Users\me\AppData\Local\Browser\Cache\data_1", 1000);
+        string sameSize = Write(@"Users\me\AppData\Local\Browser\Cache\data_2", 1000);
+        string nowAFolder = Write(@"Users\me\AppData\Local\Browser\Cache\data_3", 1000);
+        var tree = SizeTreeLoader.FromDisk(_root);
+
+        // Nobody was shown any of these: a different file under an old name, one written again, and a folder where a file was.
+        File.WriteAllBytes(rewritten, new byte[1200]);
+        File.SetLastWriteTimeUtc(sameSize, DateTime.UtcNow.AddMinutes(1));
+        File.Delete(nowAFolder);
+        Directory.CreateDirectory(nowAFolder);
+        string inside = Write(@"Users\me\AppData\Local\Browser\Cache\data_3\kept", 10);
+
+        int cache = tree.Find(Cache);
+        var outcome = await CleanupRunner.RunAsync(tree, new[] { cache }, contentsOnly: true, minAgeDays: 0, _env);
+
+        Assert.Equal(1, outcome.FilesDeleted);
+        Assert.Equal(3, outcome.Left);
+        Assert.Equal(1000, outcome.BytesFreed);
+        Assert.False(File.Exists(untouched));
+        Assert.True(File.Exists(rewritten));
+        Assert.True(File.Exists(sameSize));
+        Assert.True(File.Exists(inside));
+
+        // What stayed is still on the map.
+        tree.RemoveMany(outcome.Removed);
+        Assert.Equal(3000, tree.Size(cache));
     }
 
     [Fact]
