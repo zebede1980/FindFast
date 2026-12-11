@@ -52,6 +52,22 @@ public static class DirectoryWalkIndexer
         return index;
     }
 
+    /// <summary>
+    /// Reads everything beneath one folder from disk and adds it under that folder's entry, which must be in the index
+    /// already with nothing below it. Each folder added is noted in <paramref name="folders"/>. Caller holds the write lock.
+    /// </summary>
+    internal static void AddContents(VolumeIndex index, int folderIndex, string folderPath, ICollection<int> folders, CancellationToken ct = default)
+    {
+        var entries = new List<RawEntry>();
+        EnumerateDirectory(folderPath, recurse: true, entries, ct);
+        var dirIndexByPath = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase) { [Norm(folderPath)] = folderIndex };
+        foreach (var e in entries)
+        {
+            int i = AddEntry(index, dirIndexByPath, e);
+            if (i >= 0 && (e.Attributes & FileAttributes.Directory) != 0) folders.Add(i);
+        }
+    }
+
     private static int AddEntry(VolumeIndex index, Dictionary<string, int> dirIndexByPath, in RawEntry e)
     {
         if (!dirIndexByPath.TryGetValue(Norm(e.Directory), out int parent)) return -1;

@@ -272,7 +272,7 @@ public sealed class IndexManager : IDisposable
                     var cached = await Task.Run(() => IndexCache.TryLoad(cacheDir, vs.Root, TimeSpan.FromDays(30)), ct);
                     if (cached != null)
                     {
-                        if (!vs.IsNetwork) AttachWalkWatcher(cached, vs);
+                        if (!vs.IsNetwork) AttachWalkWatcher(ListenForChanges(vs), cached, vs);
                         _ = Task.Run(() => { try { cached.UpdateFolderSizes(); } catch (Exception) { } });
                         cached.Lock.EnterReadLock();
                         try { cached.EnsureNameOrder(); } finally { cached.Lock.ExitReadLock(); }
@@ -294,9 +294,21 @@ public sealed class IndexManager : IDisposable
                     return;
                 }
 
-                index = await Task.Run(() => (VolumeIndex)DirectoryWalkIndexer.Build(vs.Root, progress, ct), ct);
+                // Listen for changes from before the first folder is read, not from when the last one has been: the scan
+                // takes minutes on a big drive, and a file made meanwhile in a folder already read would otherwise be
+                // missing from the new index until the next scan. What arrives during the scan is applied after it.
+                var listening = vs.IsNetwork ? null : ListenForChanges(vs);
+                try
+                {
+                    index = await Task.Run(() => (VolumeIndex)DirectoryWalkIndexer.Build(vs.Root, progress, ct), ct);
+                }
+                catch
+                {
+                    listening?.Dispose();
+                    throw;
+                }
                 var previousWatcher = vs.Watcher;
-                if (!vs.IsNetwork) AttachWalkWatcher(index, vs);
+                if (!vs.IsNetwork) AttachWalkWatcher(listening, index, vs);
                 previousWatcher?.Dispose();
                 vs.Mode = IndexMode.DirectoryWalk;
                 if (cacheDir != null)
@@ -358,18 +370,40 @@ public sealed class IndexManager : IDisposable
     private void HookWatcher(FileSystemWatcherMonitor monitor, VolumeState vs)
     {
         monitor.Changed += OnIndexMutated;
-        monitor.RebuildRequired += (vol, reason) => { Log?.Invoke(reason); _ = RebuildAsync(vs.Root); };
+        monitor.RebuildRequired += reason => { Log?.Invoke(reason); _ = RebuildAsync(vs.Root); };
         monitor.Log += m => Log?.Invoke(m);
     }
 
-    private void AttachWalkWatcher(VolumeIndex index, VolumeState vs)
+    /// <summary>
+    /// Starts collecting changes under a volume that is indexed by reading its folders. They are held until
+    /// <see cref="AttachWalkWatcher"/> names the index they apply to. Returns null if the volume cannot be watched.
+    /// </summary>
+    private FileSystemWatcherMonitor? ListenForChanges(VolumeState vs)
     {
+        FileSystemWatcherMonitor? monitor = null;
+        try
+        {
+            monitor = new FileSystemWatcherMonitor(vs.Root);
+            HookWatcher(monitor, vs);
+            monitor.Listen();
+            return monitor;
+        }
+        catch (Exception ex)
+        {
+            Log?.Invoke($"Cannot watch {vs.Root} for changes: {ex.Message}");
+            monitor?.Dispose();
+            return null;
+        }
+    }
+
+    /// <summary>Makes <paramref name="monitor"/> the volume's watcher, keeping <paramref name="index"/> up to date from here on.</summary>
+    private static void AttachWalkWatcher(FileSystemWatcherMonitor? monitor, VolumeIndex index, VolumeState vs)
+    {
+        vs.Watcher = monitor;
+        if (monitor == null) return;
         index.Lock.EnterWriteLock();
         try { index.EnableChildLookup(); } finally { index.Lock.ExitWriteLock(); }
-        var monitor = new FileSystemWatcherMonitor(index);
-        HookWatcher(monitor, vs);
-        try { monitor.Start(); vs.Watcher = monitor; }
-        catch (Exception ex) { Log?.Invoke($"Cannot watch {vs.Root} for changes: {ex.Message}"); monitor.Dispose(); vs.Watcher = null; }
+        monitor.Attach(index);
     }
 
     /// <summary>Writes every directory-walk index to the cache directory (called on exit and periodically).</summary>
