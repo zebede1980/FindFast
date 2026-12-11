@@ -1383,6 +1383,7 @@ public partial class FilePaneView : UserControl
             bool pinned = main?.IsPinned(first.FullPath) == true;
             items.Add(Item(pinned ? "Unpin from sidebar" : "Pin to sidebar", () => { if (pinned) main?.Unpin(first.FullPath); else main?.Pin(first.FullPath); }));
             items.Add(Item("Open in Terminal", () => ShellOps.OpenTerminal(first.FullPath)));
+            items.Add(Item("Open PowerShell here", () => ShellOps.OpenPowerShell(first.FullPath)));
             items.Add(Item("Disk _usage map", () => UsageWindow.ShowFor(first.FullPath), "Ctrl+U"));
             items.Add(Item("Find duplicate files", () => DuplicatesWindow.ShowFor(first.FullPath), "Ctrl+Shift+D"));
         }
@@ -1418,6 +1419,7 @@ public partial class FilePaneView : UserControl
         items.Add(Item(pinned ? "Unpin from sidebar" : "Pin to sidebar", () => { if (pinned) main?.Unpin(folder); else main?.Pin(folder); }));
         if (Pane is { } here) items.Add(Item("Open this folder in other pa_ne", () => main?.OpenInOtherPane(here, folder)));
         items.Add(Item("Open in Terminal", () => ShellOps.OpenTerminal(folder)));
+        items.Add(Item("Open PowerShell here", () => ShellOps.OpenPowerShell(folder)));
         items.Add(Item("Open in Windows Explorer", () => ShellOps.OpenFolder(folder)));
         items.Add(Item("Disk _usage map of this folder", () => UsageWindow.ShowFor(folder), "Ctrl+U"));
         items.Add(Item("Find duplicate files in this folder", () => DuplicatesWindow.ShowFor(folder), "Ctrl+Shift+D"));

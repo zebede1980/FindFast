@@ -42,6 +42,8 @@ the empty space stands in for the column headings. Each tab remembers which view
 * **Convert to JPG** on the right-click menu of HEIC (iPhone), HEIF, AVIF, WebP and JPEG XL pictures: a JPG copy is
   saved beside each one, keeping the date taken, camera details, location and colour profile, the right way up.
   It uses the decoders in Windows, so HEIC needs Microsoft's free HEIF Image Extensions from the Store.
+* **Open in Terminal** and **Open PowerShell here** on the right-click menu of a folder, of the empty space in a
+  folder, and of the sidebar. PowerShell 7 is used where it is installed.
 * **The real Windows right-click menu** (Send to, 7-Zip, Git, Open with, New...) is one click away at the bottom of the
   built-in menu, or directly with Shift+right-click.
 * **Folders stay up to date on their own**: each folder on show is watched, so files created or deleted by other

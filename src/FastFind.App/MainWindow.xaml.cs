@@ -448,6 +448,7 @@ public partial class MainWindow : Window
         Add("Find duplicate files", () => DuplicatesWindow.ShowFor(item.Path));
         Add("Copy path", () => ShellOps.CopyText(item.Path));
         Add("Open in Terminal", () => ShellOps.OpenTerminal(item.Path));
+        Add("Open PowerShell here", () => ShellOps.OpenPowerShell(item.Path));
         Add("Open in Windows Explorer", () => ShellOps.OpenFolder(item.Path));
         Add("Properties", () => ShellOps.ShowProperties(item.Path));
         menu.IsOpen = true;

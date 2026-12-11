@@ -76,8 +76,7 @@ public partial class CustomActionsWindow : Window
     {
         Name = "Run in PowerShell",
         AppliesTo = "ps1",
-        // PowerShell 7 where it is installed, otherwise the one that comes with Windows.
-        Program = IsOnPath("pwsh.exe") ? "pwsh.exe" : "powershell.exe",
+        Program = ShellOps.PowerShellProgram,
         Arguments = "-NoExit -File {path}",
     });
 
@@ -232,16 +231,6 @@ public partial class CustomActionsWindow : Window
         }
         catch (Exception) { }
         return Path.GetFileNameWithoutExtension(path);
-    }
-
-    private static bool IsOnPath(string file)
-    {
-        foreach (string folder in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries))
-        {
-            try { if (File.Exists(Path.Combine(folder.Trim(), file))) return true; }
-            catch (ArgumentException) { }
-        }
-        return false;
     }
 
     private void OnCloseClick(object sender, RoutedEventArgs e) => Close();

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
@@ -91,9 +92,31 @@ public static class ShellOps
         }
         catch (Exception)
         {
-            try { Process.Start(new ProcessStartInfo("powershell.exe") { UseShellExecute = true, WorkingDirectory = folder }); }
-            catch (Exception ex) { Logger.Warn($"Terminal failed for {folder}: {ex.Message}"); }
+            OpenPowerShell(folder);
         }
+    }
+
+    /// <summary>
+    /// Opens PowerShell in the folder, whatever Windows Terminal's default profile is. Where Terminal is the
+    /// default console, Windows still shows it there, in a new tab or window.
+    /// </summary>
+    public static void OpenPowerShell(string folder)
+    {
+        try { Process.Start(new ProcessStartInfo(PowerShellProgram) { UseShellExecute = true, WorkingDirectory = folder }); }
+        catch (Exception ex) { Logger.Warn($"PowerShell failed for {folder}: {ex.Message}"); }
+    }
+
+    /// <summary>PowerShell 7 where it is installed, otherwise the one that comes with Windows.</summary>
+    public static string PowerShellProgram => IsOnPath("pwsh.exe") ? "pwsh.exe" : "powershell.exe";
+
+    public static bool IsOnPath(string file)
+    {
+        foreach (string folder in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries))
+        {
+            try { if (File.Exists(Path.Combine(folder.Trim(), file))) return true; }
+            catch (ArgumentException) { }
+        }
+        return false;
     }
 
     /// <summary>Hands a location FastFind does not browse itself (Recycle Bin, This PC, shell: paths) to Explorer.</summary>
