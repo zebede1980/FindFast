@@ -556,10 +556,15 @@ public partial class FilePaneView : UserControl
         vm.SelectionText = size > 0 ? $"{count:N0} selected  ·  {SizeParser.Format(size)}{(anyFolderUnknown ? "+" : "")}" : $"{count:N0} selected";
     }
 
+    /// <summary>The rows an action applies to: the selection or, with nothing selected, the row the keyboard cursor is on.</summary>
     public IReadOnlyList<FileRow> SelectedRows()
     {
         var rows = SelectedItems.OfType<FileRow>().Where(r => !r.IsDeleted).ToList();
-        if (rows.Count == 0 && CurrentItem is FileRow current && !current.IsDeleted && List.IsKeyboardFocusWithin) rows.Add(current);
+        // The grid goes on remembering its current row after the list under it is replaced (another folder, another
+        // tab), so that row only counts while it is one of the rows on show. Without the check, Delete or a right-click
+        // in a folder just opened would act on a row of the folder before.
+        if (rows.Count == 0 && CurrentItem is FileRow current && !current.IsDeleted && List.IsKeyboardFocusWithin
+            && List.Items.Contains(current)) rows.Add(current);
         return rows;
     }
 
@@ -812,10 +817,27 @@ public partial class FilePaneView : UserControl
     private void OnGridPreviewMouseRightButtonDown(object sender, MouseButtonEventArgs e)
     {
         if (e.OriginalSource is not DependencyObject d || MainWindow.FindVisualParent<DataGridColumnHeader>(d) != null) return;
-        var row = ItemContainerAt(d);
-        if (row == null) UnselectAll();
-        else if (!Selector.GetIsSelected(row)) SelectOnly(row);
+        AimRightClick(d);
         List.Focus();
+    }
+
+    /// <summary>
+    /// Makes a right-click act on what is under the pointer, and says whether that is a file or folder. A row or tile
+    /// outside the selection becomes the selection, one inside it leaves the selection alone so the menu covers all of
+    /// it, and empty space means the folder itself, so nothing stays selected. The grid's keyboard cursor is cleared
+    /// along with the selection: the grid would otherwise go on treating the row last clicked as the one to act on.
+    /// </summary>
+    private bool AimRightClick(DependencyObject under)
+    {
+        var item = ItemContainerAt(under);
+        if (item == null)
+        {
+            UnselectAll();
+            Grid.CurrentItem = null;
+            return false;
+        }
+        if (!Selector.GetIsSelected(item)) SelectOnly(item);
+        return true;
     }
 
     private void OnGridMouseMove(object sender, MouseEventArgs e)
@@ -1283,11 +1305,15 @@ public partial class FilePaneView : UserControl
         }
         var vm = Vm;
         if (vm == null) { e.Handled = true; return; }
-        var rows = SelectedRows();
 
         // Opened from the keyboard (Menu key or Shift+F10) the event carries no mouse position.
         bool fromKeyboard = e.CursorLeft < 0 && e.CursorTop < 0;
         if (fromKeyboard) _menuAnchor = default;
+        // With the mouse, the menu is for what the pointer is on now, and empty space always means the folder. Pressing
+        // the button has usually settled the selection already, but a right-click made while another menu is showing
+        // only closes that menu: the list never sees the button go down.
+        bool onFolder = !fromKeyboard && !(e.OriginalSource is DependencyObject under && AimRightClick(under));
+        var rows = onFolder ? Array.Empty<FileRow>() : SelectedRows();
         // Shift+right-click goes straight to the full Windows menu. (Shift+F10 is just the keyboard way to open ours.)
         if (!fromKeyboard && Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
         {

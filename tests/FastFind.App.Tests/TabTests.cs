@@ -157,6 +157,30 @@ public sealed class TabTests : IDisposable
         Assert.Equal(_root, tab.Location);
     });
 
+    /// <summary>
+    /// A grid keeps its current row when it is handed another folder's list, so the file pane only acts on that row
+    /// while the grid still lists it. This is the check it relies on: without it, a right-click or Delete in the folder
+    /// just opened reached back to the row last clicked in the folder before.
+    /// </summary>
+    [Fact]
+    public void TheRowClickedInOneFolderIsNotARowOfTheNext() => Ui.Run(async () =>
+    {
+        using var tab = Open(new StubIndex(), _root);
+        await Ui.WaitFor(() => tab.Results.Count == 4, "the folder to load");
+        var grid = new System.Windows.Controls.DataGrid { ItemsSource = tab.Results };
+        var docs = tab.Results[0];
+        grid.CurrentItem = docs;
+        Assert.True(grid.Items.Contains(docs));
+
+        Assert.True(tab.Navigate(docs.FullPath));
+        await Ui.WaitFor(() => tab.Results.Count == 2 && tab.Location.EndsWith("Docs"), "Docs to load");
+        grid.ItemsSource = tab.Results;
+
+        Assert.Same(docs, grid.CurrentItem); // the grid has not let go of it
+        Assert.False(grid.Items.Contains(docs)); // though the row in its place is now "Old"
+        Assert.True(grid.Items.Contains(tab.Results[0]));
+    });
+
     [Fact]
     public void SubfoldersFallsBackToALiveScanWhenTheFolderIsNotIndexed() => Ui.Run(async () =>
     {
