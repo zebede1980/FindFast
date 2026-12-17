@@ -1,16 +1,18 @@
-<Window x:Class="FastFind.App.Views.SettingsWindow"
+<Window Style="{DynamicResource FrostWindow}" x:Class="FastFind.App.Views.SettingsWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Settings and index" Width="900" Height="760" WindowStartupLocation="CenterOwner"
+        Title="Settings and index" Width="940" Height="780" WindowStartupLocation="CenterOwner"
         FontFamily="{StaticResource UiFont}" ShowInTaskbar="False" ResizeMode="CanResize">
     <Window.Resources>
         <Style x:Key="H" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="15" />
+            <Setter Property="FontSize" Value="18" />
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="Margin" Value="0,14,0,8" />
         </Style>
     </Window.Resources>
-    <Grid Margin="22,8,22,16">
+    <ScrollViewer x:Name="SettingsScroll" Background="{DynamicResource FrostDialogBrush}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto">
+        <Border MinWidth="894" Width="{Binding ViewportWidth, ElementName=SettingsScroll}" Padding="22,8,22,16" Background="{DynamicResource FrostDialogBrush}">
+        <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
@@ -22,19 +24,28 @@
         </Grid.RowDefinitions>
 
         <TextBlock Style="{StaticResource H}" Text="Appearance and behaviour" Margin="0,6,0,8" />
-        <StackPanel Grid.Row="1" Orientation="Horizontal">
-            <TextBlock Text="Theme" VerticalAlignment="Center" Margin="0,0,10,0" />
-            <ComboBox x:Name="ThemeBox" Width="140" SelectionChanged="OnThemeChanged">
-                <ComboBoxItem Content="Follow Windows" Tag="System" />
-                <ComboBoxItem Content="Light" Tag="Light" />
-                <ComboBoxItem Content="Dark" Tag="Dark" />
-            </ComboBox>
-            <CheckBox x:Name="FolderSizesBox" Content="Show folder sizes" Margin="24,0,0,0" VerticalAlignment="Center" Checked="OnOptionChanged" Unchecked="OnOptionChanged"
-                      ToolTip="Fill the Size column for folders with the total size of everything inside them, taken from the index" />
-            <CheckBox x:Name="HideHiddenBox" Content="Hide hidden &amp; system items in new tabs" Margin="16,0,0,0" VerticalAlignment="Center" Checked="OnOptionChanged" Unchecked="OnOptionChanged"
-                      ToolTip="Ctrl+H switches this for the current tab" />
-            <CheckBox x:Name="ConfirmRecycleBox" Content="Ask before recycling" Margin="16,0,0,0" VerticalAlignment="Center" Checked="OnOptionChanged" Unchecked="OnOptionChanged"
-                      ToolTip="Confirm before sending items to the Recycle Bin. Permanent deletion (Shift+Del) always asks." />
+        <StackPanel Grid.Row="1">
+            <WrapPanel Margin="0,0,0,8">
+                <TextBlock Text="Theme" VerticalAlignment="Center" Margin="0,0,10,0" />
+                <ComboBox x:Name="ThemeBox" Width="176" AutomationProperties.Name="Theme" SelectionChanged="OnThemeChanged">
+                    <ComboBoxItem Content="Follow Windows" Tag="System" />
+                    <ComboBoxItem Content="Light" Tag="Light" />
+                    <ComboBoxItem Content="Dark" Tag="Dark" />
+                </ComboBox>
+                <TextBlock Text="Accent" VerticalAlignment="Center" Margin="24,0,10,0" />
+                <Ellipse Width="14" Height="14" Fill="{DynamicResource FrostActiveStrokeBrush}" Margin="0,0,8,0" />
+                <ComboBox x:Name="AccentBox" Width="126" AutomationProperties.Name="Accent colour" SelectionChanged="OnAppearanceChanged" />
+                <CheckBox x:Name="CompactBox" Margin="24,0,0,0" Content="Compact rows" Checked="OnAppearanceChanged" Unchecked="OnAppearanceChanged" />
+                <CheckBox x:Name="RailBox" Margin="18,0,0,0" Content="Sidebar icons only" Checked="OnAppearanceChanged" Unchecked="OnAppearanceChanged" />
+            </WrapPanel>
+            <WrapPanel>
+                <CheckBox x:Name="FolderSizesBox" Content="Show folder sizes" Margin="0,0,0,0" VerticalAlignment="Center" Checked="OnOptionChanged" Unchecked="OnOptionChanged"
+                          ToolTip="Fill the Size column for folders with the total size of everything inside them, taken from the index" />
+                <CheckBox x:Name="HideHiddenBox" Content="Hide hidden &amp; system items in new tabs" Margin="16,0,0,0" VerticalAlignment="Center" Checked="OnOptionChanged" Unchecked="OnOptionChanged"
+                          ToolTip="Ctrl+H switches this for the current tab" />
+                <CheckBox x:Name="ConfirmRecycleBox" Content="Ask before recycling" Margin="16,0,0,0" VerticalAlignment="Center" Checked="OnOptionChanged" Unchecked="OnOptionChanged"
+                          ToolTip="Confirm before sending items to the Recycle Bin. Permanent deletion (Shift+Del) always asks." />
+            </WrapPanel>
         </StackPanel>
         <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,10,0,0">
             <TextBlock Text="Global hotkey" VerticalAlignment="Center" Margin="0,0,10,0" />
@@ -81,8 +92,9 @@
             </DockPanel>
         </StackPanel>
 
-        <DataGrid x:Name="VolumeGrid" Grid.Row="5" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" HeadersVisibility="Column"
-                  GridLinesVisibility="None" SelectionMode="Single" RowHeight="30" FontSize="13" BorderThickness="0" Background="Transparent">
+        <DataGrid x:Name="VolumeGrid" Grid.Row="5" MinHeight="150" MaxHeight="340" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" HeadersVisibility="Column"
+                  GridLinesVisibility="None" SelectionMode="Single" RowStyle="{StaticResource FrostRowStyle}" CellStyle="{StaticResource FrostCellStyle}" ColumnHeaderStyle="{StaticResource FrostHeaderStyle}"
+                  RowHeight="{DynamicResource FrostRowHeight}" FontSize="13" BorderThickness="0" Background="Transparent">
             <DataGrid.Columns>
                 <DataGridTextColumn Header="Drive" Binding="{Binding Root}" Width="90" />
                 <DataGridTextColumn Header="Label" Binding="{Binding Label}" Width="120" />
@@ -106,5 +118,7 @@
             <Button DockPanel.Dock="Left" Content="Rebuild selected" Margin="8,0,0,0" Padding="10,4" Click="OnRebuildSelectedClick" />
             <TextBlock x:Name="LogPathText" VerticalAlignment="Center" Margin="16,0,0,0" FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
         </DockPanel>
-    </Grid>
+        </Grid>
+        </Border>
+    </ScrollViewer>
 </Window>

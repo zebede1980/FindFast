@@ -4,17 +4,12 @@
              xmlns:views="clr-namespace:FastFind.App.Views"
              xmlns:vm="clr-namespace:FastFind.App.ViewModels"
              Focusable="False" AllowDrop="True">
-    <!-- A pane is a sheet of glass. The margin is half the gap between it and its neighbours. -->
+    <!-- The opaque pane keeps file text independent of the desktop behind the frame. -->
     <Grid x:Name="Sheet" Margin="4,0,4,4">
         <Border CornerRadius="12" BorderThickness="1" Background="{DynamicResource FrostPaneBrush}" BorderBrush="{DynamicResource FrostCardStrokeBrush}" />
-        <!-- Marks the pane that keyboard commands act on: its edge lights up in the accent colour and glows, like a lit
-             tube round the glass. With one pane there is nothing to tell apart, so it stays off. It is an outline with
-             nothing inside it, so the glow (an effect, which softens whatever it is applied to) never touches the text. -->
-        <Border x:Name="ActiveMarker" CornerRadius="12" BorderThickness="1.5" IsHitTestVisible="False"
-                BorderBrush="{DynamicResource FrostActiveStrokeBrush}">
-            <Border.Effect>
-                <DropShadowEffect BlurRadius="22" ShadowDepth="0" Opacity="0.9" Color="{DynamicResource FrostAccentColor}" />
-            </Border.Effect>
+        <!-- Keep the active edge distinct without glowing around the whole list. -->
+        <Border x:Name="ActiveMarker" Height="3" VerticalAlignment="Top" Margin="12,0" CornerRadius="1.5"
+                IsHitTestVisible="False" Background="{DynamicResource FrostActiveStrokeBrush}">
             <Border.Style>
                 <Style TargetType="Border">
                     <Setter Property="Visibility" Value="Collapsed" />

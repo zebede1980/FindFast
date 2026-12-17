@@ -30,6 +30,9 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        FrostMotion.OnExpansion(SidebarHost);
+        FrostMotion.OnExpansion(Preview);
+        FrostMotion.OnExpansion(RightPane);
         ViewModel = new MainViewModel(App.Index, Dispatcher);
         ViewModel.IsWindowVisible = () => IsVisible && WindowState != WindowState.Minimized;
         ViewModel.ShowSettings = ShowSettings;
@@ -65,9 +68,11 @@ public partial class MainWindow : Window
         switch (e.PropertyName)
         {
             case nameof(MainViewModel.IsDualPane):
+            case nameof(MainViewModel.SidebarRail):
             case nameof(MainViewModel.SidebarVisible):
             case nameof(MainViewModel.PreviewVisible):
                 ApplyLayout();
+                if (e.PropertyName == nameof(MainViewModel.SidebarRail)) FrostMotion.Reveal(SidebarHost);
                 if (e.PropertyName == nameof(MainViewModel.PreviewVisible)) UpdatePreview();
                 break;
             case nameof(MainViewModel.ActivePane):
@@ -83,8 +88,9 @@ public partial class MainWindow : Window
         var s = App.Settings;
         bool sidebar = ViewModel.SidebarVisible, dual = ViewModel.IsDualPane, preview = ViewModel.PreviewVisible;
 
-        SidebarHost.Visibility = SidebarSplitter.Visibility = sidebar ? Visibility.Visible : Visibility.Collapsed;
-        SidebarColumn.Width = new GridLength(sidebar ? Math.Clamp(s.SidebarWidth, 140, 480) : 0);
+        SidebarHost.Visibility = sidebar ? Visibility.Visible : Visibility.Collapsed;
+        SidebarSplitter.Visibility = sidebar && !s.SidebarRail ? Visibility.Visible : Visibility.Collapsed;
+        SidebarColumn.Width = new GridLength(!sidebar ? 0 : s.SidebarRail ? 62 : Math.Clamp(s.SidebarWidth, 140, 480));
 
         // With one pane, the left pane simply spans the space the right one would have taken.
         RightPane.Visibility = PaneSplitter.Visibility = dual ? Visibility.Visible : Visibility.Collapsed;
@@ -93,12 +99,12 @@ public partial class MainWindow : Window
 
         Preview.Visibility = PreviewSplitter.Visibility = preview ? Visibility.Visible : Visibility.Collapsed;
         PreviewColumn.Width = new GridLength(preview ? Math.Clamp(s.PreviewWidth, 200, 800) : 0);
-        MinWidth = 520 + (sidebar ? 160 : 0) + (dual ? 260 : 0) + (preview ? 200 : 0);
+        MinWidth = Math.Max(520, (dual ? 540 : 300) + SidebarColumn.Width.Value + PreviewColumn.Width.Value);
     }
 
     private void OnSplitterDragCompleted(object sender, DragCompletedEventArgs e)
     {
-        if (ViewModel.SidebarVisible) App.Settings.SidebarWidth = SidebarColumn.ActualWidth;
+        if (ViewModel.SidebarVisible && !ViewModel.SidebarRail) App.Settings.SidebarWidth = SidebarColumn.ActualWidth;
         if (ViewModel.PreviewVisible) App.Settings.PreviewWidth = PreviewColumn.ActualWidth;
     }
 

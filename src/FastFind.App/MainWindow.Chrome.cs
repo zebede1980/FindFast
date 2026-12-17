@@ -11,7 +11,7 @@ namespace FastFind.App;
 public partial class MainWindow
 {
     private const int WM_SYSCOLORCHANGE = 0x0015, WM_SETTINGCHANGE = 0x001A, WM_THEMECHANGED = 0x031A, WM_DWMCOLORIZATIONCOLORCHANGED = 0x0320;
-    private const double TitleBarHeight = 34; // the title bar row in MainWindow.xaml, its margin included
+    private const double TitleBarHeight = 44; // the title bar row in MainWindow.xaml, its margin included
 
     private GlassChrome? _chrome;
     private DispatcherTimer? _themeTimer;

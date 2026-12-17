@@ -6,6 +6,7 @@
              ShutdownMode="OnMainWindowClose">
     <Application.Resources>
         <ResourceDictionary>
+            <conv:CurrentPlaceConverter x:Key="CurrentPlace" />
             <conv:DateTimeConverter x:Key="DateTimeConverter" />
             <conv:LocalTimeConverter x:Key="LocalTimeConverter" />
             <conv:BoolToVisibilityConverter x:Key="BoolToVisibility" />
@@ -16,16 +17,24 @@
             <FontFamily x:Key="IconFont">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
             <FontFamily x:Key="UiFont">Segoe UI Variable Text, Segoe UI</FontFamily>
 
+            <Style x:Key="FrostWindow" TargetType="Window">
+                <Setter Property="FontFamily" Value="{StaticResource UiFont}" />
+                <Setter Property="FontSize" Value="14" />
+                <Setter Property="UseLayoutRounding" Value="True" />
+                <Setter Property="SnapsToDevicePixels" Value="True" />
+                <Setter Property="TextOptions.TextFormattingMode" Value="Display" />
+                <Setter Property="Background" Value="{DynamicResource FrostDialogBrush}" />
+                <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+            </Style>
+
             <!-- The glass look: translucent tints over the blurred desktop that shows through the main window. These are the
                  dark values, as a starting point; FrostTheme replaces them all at start-up and whenever the theme or the
                  Windows accent colour changes. -->
             <SolidColorBrush x:Key="FrostWindowTintBrush" Color="#A60A0C1C" />
             <SolidColorBrush x:Key="FrostWindowTintInactiveBrush" Color="#DB0C0E1A" />
-            <!-- Pools of coloured light behind the panes, and the colour the active pane's edge glows in -->
+            <!-- Pools of coloured light behind the panes, and the colour the active pane uses -->
             <SolidColorBrush x:Key="FrostGlowABrush" Color="Transparent" />
             <SolidColorBrush x:Key="FrostGlowBBrush" Color="Transparent" />
-            <SolidColorBrush x:Key="FrostGlowCBrush" Color="Transparent" />
-            <SolidColorBrush x:Key="FrostGlowDBrush" Color="Transparent" />
             <SolidColorBrush x:Key="FrostBrandBrush" Color="#FF60CDFF" />
             <SolidColorBrush x:Key="FrostMenuBrush" Color="#14FFFFFF" />
             <SolidColorBrush x:Key="FrostMenuSolidBrush" Color="#FF1A1C2A" />
@@ -217,7 +226,7 @@
                 <Setter Property="BorderThickness" Value="1" />
                 <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
                 <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-                <Setter Property="Padding" Value="9,5" />
+                <Setter Property="Padding" Value="{DynamicResource FrostNavPadding}" />
                 <Setter Property="Margin" Value="0,1" />
                 <Setter Property="Focusable" Value="False" />
                 <Setter Property="Template">
@@ -225,7 +234,7 @@
                         <ControlTemplate TargetType="Button">
                             <Border x:Name="Bd" CornerRadius="7" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
                                     BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}">
-                                <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Center" />
+                                <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center" />
                             </Border>
                             <ControlTemplate.Triggers>
                                 <Trigger Property="IsMouseOver" Value="True">
@@ -267,7 +276,7 @@
                                             Command="{Binding DataContext.CloseTabCommand, RelativeSource={RelativeSource AncestorType=TabControl}}"
                                             CommandParameter="{Binding}" />
                                     <TextBlock x:Name="Glyph" DockPanel.Dock="Left" FontFamily="{StaticResource IconFont}" Text="{Binding TabGlyph}" FontSize="12" VerticalAlignment="Center" Margin="0,1,8,0" Opacity="0.8" />
-                                    <TextBlock x:Name="Title" Text="{Binding Title}" FontSize="12.5" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock x:Name="Title" Text="{Binding Title}" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                                 </DockPanel>
                             </Border>
                             <ControlTemplate.Triggers>
@@ -316,8 +325,8 @@
                 </Setter>
             </Style>
 
-            <!-- Coloured light behind the glass: four soft pools, in the accent colour and its companions (see FrostTheme).
-                 A glass window puts one of these under everything else, so its panes pick the colour up through their own tint. -->
+            <!-- Coloured light behind the glass: two soft pools, in the accent colour and its companions (see FrostTheme).
+                 Glass windows place this behind the sidebar and frame. -->
             <Style x:Key="AuroraLayer" TargetType="ContentControl">
                 <Setter Property="IsHitTestVisible" Value="False" />
                 <Setter Property="Focusable" Value="False" />
@@ -327,8 +336,6 @@
                             <Grid>
                                 <Rectangle Fill="{DynamicResource FrostGlowABrush}" />
                                 <Rectangle Fill="{DynamicResource FrostGlowBBrush}" />
-                                <Rectangle Fill="{DynamicResource FrostGlowCBrush}" />
-                                <Rectangle Fill="{DynamicResource FrostGlowDBrush}" />
                             </Grid>
                         </ControlTemplate>
                     </Setter.Value>
@@ -352,6 +359,8 @@
                                     <!-- A selected row also carries a bright bar at its left end, so a selection is easy to pick out at a glance -->
                                     <Border x:Name="Bar" Width="3" CornerRadius="1.5" HorizontalAlignment="Left" Margin="0,6" Visibility="Collapsed"
                                             Background="{DynamicResource FrostActiveStrokeBrush}" />
+                                    <Border x:Name="SelectionOutline" Visibility="Collapsed" BorderThickness="{DynamicResource FrostSelectionThickness}"
+                                            BorderBrush="{DynamicResource FrostActiveStrokeBrush}" CornerRadius="5" IsHitTestVisible="False" />
                                     <DataGridCellsPresenter ItemsPanel="{TemplateBinding ItemsPanel}" SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}" />
                                 </Grid>
                             </Border>
@@ -362,6 +371,11 @@
                                 <Trigger Property="IsSelected" Value="True">
                                     <Setter TargetName="Bd" Property="Background" Value="{DynamicResource RowSelectedBrush}" />
                                     <Setter TargetName="Bar" Property="Visibility" Value="Visible" />
+                                    <Setter TargetName="SelectionOutline" Property="Visibility" Value="Visible" />
+                                </Trigger>
+                                <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                    <Setter TargetName="SelectionOutline" Property="Visibility" Value="Visible" />
+                                    <Setter TargetName="SelectionOutline" Property="BorderThickness" Value="1" />
                                 </Trigger>
                             </ControlTemplate.Triggers>
                         </ControlTemplate>
@@ -372,7 +386,7 @@
                 <Setter Property="Background" Value="Transparent" />
                 <Setter Property="BorderThickness" Value="0" />
                 <Setter Property="Padding" Value="8,0" />
-                <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+                <Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=DataGridRow}}" />
                 <Setter Property="FocusVisualStyle" Value="{x:Null}" />
                 <Setter Property="Template">
                     <Setter.Value>
@@ -399,7 +413,7 @@
             <Style x:Key="FrostHeaderStyle" TargetType="DataGridColumnHeader">
                 <Setter Property="Background" Value="Transparent" />
                 <Setter Property="Foreground" Value="{DynamicResource FrostTextSecondaryBrush}" />
-                <Setter Property="FontSize" Value="11.5" />
+                <Setter Property="FontSize" Value="12" />
                 <Setter Property="Height" Value="28" />
                 <Setter Property="Padding" Value="8,0" />
                 <Setter Property="HorizontalContentAlignment" Value="Left" />

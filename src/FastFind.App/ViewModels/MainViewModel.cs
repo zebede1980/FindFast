@@ -199,6 +199,17 @@ public sealed class MainViewModel : ObservableObject
         }
     }
 
+    public bool SidebarRail
+    {
+        get => App.Settings.SidebarRail;
+        set
+        {
+            if (value == SidebarRail) return;
+            App.Settings.SidebarRail = value;
+            OnPropertyChanged(nameof(SidebarRail));
+        }
+    }
+
     public bool SidebarVisible
     {
         get => _sidebarVisible;
@@ -415,7 +426,7 @@ public sealed class MainViewModel : ObservableObject
         {
             group = new SidebarGroup { Title = title };
             // Keep the fixed order regardless of which group appears first.
-            string[] order = { "Places", "Pinned", "Smart folders", "Collections", "Tools", "Drives", "Windows" };
+            string[] order = { "Places", "Pinned", "Smart folders", "Collections", "Drives", "Tools", "Windows" };
             int at = Sidebar.Count(g => Array.IndexOf(order, g.Title) < Array.IndexOf(order, title));
             Sidebar.Insert(at, group);
         }

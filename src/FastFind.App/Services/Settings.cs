@@ -11,6 +11,9 @@ public sealed class Settings
     public List<FileCollection> Collections { get; set; } = new();
     public int ThumbnailPixels { get; set; } = 112;
     public List<SmartFolder> SmartFolders { get; set; } = new();
+    public string Accent { get; set; } = "Mint";
+    public bool CompactMode { get; set; }
+    public bool SidebarRail { get; set; }
     public string Theme { get; set; } = "System";
     public bool IncludeRemovable { get; set; }
     public bool IncludeNetwork { get; set; }

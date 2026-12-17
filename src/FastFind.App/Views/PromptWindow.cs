@@ -25,7 +25,7 @@ public sealed class PromptWindow : Window
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ResizeMode = ResizeMode.NoResize;
         ShowInTaskbar = false;
-        FontFamily = (FontFamily)Application.Current.Resources["UiFont"];
+        SetResourceReference(StyleProperty, "FrostWindow");
 
         var panel = new StackPanel { Margin = new Thickness(20, 16, 20, 16) };
         var caption = new TextBlock { Text = label, FontSize = 12, Margin = new Thickness(0, 0, 0, 8), TextTrimming = TextTrimming.CharacterEllipsis };

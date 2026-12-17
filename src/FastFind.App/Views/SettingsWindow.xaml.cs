@@ -20,6 +20,10 @@ public partial class SettingsWindow : Window
         foreach (ComboBoxItem item in ThemeBox.Items)
             if ((string)item.Tag == s.Theme) ThemeBox.SelectedItem = item;
         if (ThemeBox.SelectedItem == null) ThemeBox.SelectedIndex = 0;
+        AccentBox.ItemsSource = FrostTheme.Accents;
+        AccentBox.SelectedItem = FrostTheme.Accents.Contains(s.Accent) ? s.Accent : "Mint";
+        CompactBox.IsChecked = s.CompactMode;
+        RailBox.IsChecked = s.SidebarRail;
         FolderSizesBox.IsChecked = s.ShowFolderSizes;
         HideHiddenBox.IsChecked = s.HideHiddenSystemByDefault;
         ConfirmRecycleBox.IsChecked = s.ConfirmRecycle;
@@ -92,6 +96,17 @@ public partial class SettingsWindow : Window
         {
             MainWindow.EnableService(this, UpdateServiceState);
         }
+    }
+
+    private void OnAppearanceChanged(object sender, RoutedEventArgs e)
+    {
+        if (_loading || AccentBox.SelectedItem is not string accent) return;
+        var s = App.Settings;
+        s.Accent = accent;
+        s.CompactMode = CompactBox.IsChecked == true;
+        _vm.SidebarRail = RailBox.IsChecked == true;
+        App.ApplyTheme(s.Theme);
+        s.Save();
     }
 
     private void OnThemeChanged(object sender, SelectionChangedEventArgs e)

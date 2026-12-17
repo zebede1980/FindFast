@@ -21,18 +21,18 @@
 
         <!-- Title bar: drawn by us so it can hold the jump box and the window's own buttons. Windows still draws minimise,
              maximise and close at the right; CaptionSpacer keeps that corner clear. -->
-        <Grid x:Name="TitleBar" Height="32" Margin="0,0,0,2">
+        <Grid x:Name="TitleBar" Height="42" Margin="0,0,0,2">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition x:Name="TitleLeftColumn" Width="Auto" />
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <StackPanel x:Name="TitleBrand" Orientation="Horizontal" VerticalAlignment="Center" Margin="14,0,0,0" IsHitTestVisible="False">
-                <Border Width="18" Height="18" CornerRadius="5" Background="{DynamicResource FrostBrandBrush}">
-                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE721;" FontSize="10" HorizontalAlignment="Center" VerticalAlignment="Center"
+                <Border Width="23" Height="23" CornerRadius="5" Background="{DynamicResource FrostBrandBrush}">
+                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE721;" FontSize="13" HorizontalAlignment="Center" VerticalAlignment="Center"
                                Foreground="{DynamicResource TextOnAccentFillColorPrimaryBrush}" />
                 </Border>
-                <TextBlock Text="FastFind" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" Margin="9,0,0,1"
+                <TextBlock Text="FastFind" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" Margin="9,0,0,1"
                            Foreground="{DynamicResource FrostTextSecondaryBrush}" />
             </StackPanel>
 
@@ -44,7 +44,7 @@
                                Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
                     <Border DockPanel.Dock="Right" CornerRadius="4" BorderThickness="1" Padding="5,0,5,1" VerticalAlignment="Center" Margin="8,0,0,0"
                             BorderBrush="{DynamicResource FrostFieldStrokeBrush}">
-                        <TextBlock Text="Ctrl+P" FontSize="10.5" />
+                        <TextBlock Text="Ctrl+P" FontSize="11.5" />
                     </Border>
                     <TextBlock Text="Jump to any folder" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                 </DockPanel>
@@ -82,16 +82,27 @@
                 <ColumnDefinition x:Name="PreviewColumn" Width="0" MinWidth="0" />
             </Grid.ColumnDefinitions>
 
-            <!-- Sidebar: places, pinned folders, drives. It sits straight on the glass, with no panel of its own. -->
-            <Border x:Name="SidebarHost" Grid.Column="0" Background="Transparent">
+            <!-- Keep the rail in the same visual tree so drops and pin actions still work. -->
+            <DockPanel x:Name="SidebarHost" Grid.Column="0" Background="Transparent">
+                <ToggleButton DockPanel.Dock="Top" Style="{StaticResource IconToggle}" HorizontalAlignment="Left" Margin="10,0,0,4"
+                              Content="&#xE700;" IsChecked="{Binding SidebarRail}" ToolTip="Switch between sidebar labels and icons" AutomationProperties.Name="Icons only" />
                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" Padding="6,4,4,4">
                     <ItemsControl ItemsSource="{Binding Sidebar}" Focusable="False">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <StackPanel Margin="0,0,0,12">
-                                    <TextBlock Text="{Binding Title}" FontSize="11" FontWeight="SemiBold" Margin="10,2,0,4"
+                                <StackPanel Margin="0,0,0,10">
+                                    <ToggleButton x:Name="ToolsToggle" Visibility="Collapsed" HorizontalContentAlignment="Left"
+                                                  Background="Transparent" BorderThickness="0" Padding="8,5" ToolTip="Show or hide tools" AutomationProperties.Name="Show tools">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE90F;" FontSize="15" VerticalAlignment="Center" />
+                                            <TextBlock Text="Tools" Margin="10,0,0,0" FontWeight="SemiBold"
+                                                       Visibility="{Binding DataContext.SidebarRail, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource InverseBoolToVisibility}}" />
+                                        </StackPanel>
+                                    </ToggleButton>
+                                    <TextBlock x:Name="GroupLabel" Visibility="{Binding DataContext.SidebarRail, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource InverseBoolToVisibility}}"
+                                               Text="{Binding Title}" FontSize="12" FontWeight="SemiBold" Margin="10,2,0,4"
                                                Foreground="{DynamicResource FrostTextSecondaryBrush}" />
-                                    <ItemsControl ItemsSource="{Binding Items}" Focusable="False">
+                                    <ItemsControl x:Name="Places" ItemsSource="{Binding Items}" Focusable="False">
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate>
                                                 <Button x:Name="Place" Style="{StaticResource SidebarButton}" Click="OnSidebarClick" PreviewMouseDown="OnSidebarMouseDown"
@@ -104,24 +115,39 @@
                                                         </Grid.ColumnDefinitions>
                                                         <TextBlock x:Name="Glyph" FontFamily="{StaticResource IconFont}" Text="{Binding Glyph}" FontSize="15" VerticalAlignment="Center" Margin="0,0,11,0"
                                                                    Foreground="{DynamicResource FrostTextSecondaryBrush}" />
-                                                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                                            <TextBlock Text="{Binding Title}" FontSize="13" TextTrimming="CharacterEllipsis" />
+                                                        <StackPanel x:Name="PlaceLabel" Grid.Column="1" VerticalAlignment="Center">
+                                                            <TextBlock Text="{Binding Title}" FontSize="{DynamicResource FrostListSize}" TextTrimming="CharacterEllipsis" />
                                                             <Grid Height="4" Margin="0,5,0,2" Visibility="{Binding HasBar, Converter={StaticResource BoolToVisibility}}">
                                                                 <Border CornerRadius="2" Background="{DynamicResource FrostDividerBrush}" />
-                                                                <ProgressBar Minimum="0" Maximum="1" Value="{Binding UsedFraction, Mode=OneWay}" Height="4" BorderThickness="0" Background="Transparent" />
+                                                                <ProgressBar x:Name="Capacity" Foreground="{DynamicResource FrostTextTertiaryBrush}" Minimum="0" Maximum="1" Value="{Binding UsedFraction, Mode=OneWay}" Height="4" BorderThickness="0" Background="Transparent" />
                                                             </Grid>
-                                                            <TextBlock Text="{Binding Detail}" FontSize="10.5" TextTrimming="CharacterEllipsis"
+                                                            <TextBlock Text="{Binding Detail}" FontSize="11.5" TextTrimming="CharacterEllipsis"
                                                                        Foreground="{DynamicResource FrostTextSecondaryBrush}"
                                                                        Visibility="{Binding HasBar, Converter={StaticResource BoolToVisibility}}" />
                                                         </StackPanel>
                                                     </Grid>
                                                 </Button>
                                                 <DataTemplate.Triggers>
-                                                    <!-- Search everywhere is the one entry that is not a place: it gets a glass chip so it stands out -->
-                                                    <DataTrigger Binding="{Binding Kind}" Value="Search">
-                                                        <Setter TargetName="Place" Property="Background" Value="{DynamicResource FrostCardBrush}" />
-                                                        <Setter TargetName="Place" Property="BorderBrush" Value="{DynamicResource FrostCardStrokeBrush}" />
-                                                        <Setter TargetName="Place" Property="Margin" Value="0,1,0,5" />
+                                                    <DataTrigger Binding="{Binding DataContext.SidebarRail, RelativeSource={RelativeSource AncestorType=Window}}" Value="True">
+                                                        <Setter TargetName="PlaceLabel" Property="Visibility" Value="Collapsed" />
+                                                        <Setter TargetName="Place" Property="Padding" Value="0,8" />
+                                                        <Setter TargetName="Place" Property="ToolTip" Value="{Binding Title}" />
+                                                        <Setter TargetName="Place" Property="HorizontalContentAlignment" Value="Center" />
+                                                        <Setter TargetName="Glyph" Property="Margin" Value="0" />
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding IsNearlyFull}" Value="True">
+                                                        <Setter TargetName="Capacity" Property="Foreground" Value="{DynamicResource FrostWarningBrush}" />
+                                                    </DataTrigger>
+                                                    <DataTrigger Value="True">
+                                                        <DataTrigger.Binding>
+                                                            <MultiBinding Converter="{StaticResource CurrentPlace}">
+                                                                <Binding />
+                                                                <Binding Path="DataContext.ActiveTab.Location" RelativeSource="{RelativeSource AncestorType=Window}" />
+                                                            </MultiBinding>
+                                                        </DataTrigger.Binding>
+                                                        <Setter TargetName="Place" Property="Background" Value="{DynamicResource FrostTabSelectedBrush}" />
+                                                        <Setter TargetName="Place" Property="BorderBrush" Value="{DynamicResource FrostActiveStrokeBrush}" />
+                                                        <Setter TargetName="Place" Property="FontWeight" Value="SemiBold" />
                                                         <Setter TargetName="Glyph" Property="Foreground" Value="{DynamicResource AccentTextFillColorPrimaryBrush}" />
                                                     </DataTrigger>
                                                 </DataTemplate.Triggers>
@@ -129,11 +155,18 @@
                                         </ItemsControl.ItemTemplate>
                                     </ItemsControl>
                                 </StackPanel>
+                                <DataTemplate.Triggers>
+                                    <DataTrigger Binding="{Binding Title}" Value="Tools">
+                                        <Setter TargetName="GroupLabel" Property="Visibility" Value="Collapsed" />
+                                        <Setter TargetName="ToolsToggle" Property="Visibility" Value="Visible" />
+                                        <Setter TargetName="Places" Property="Visibility" Value="{Binding IsChecked, ElementName=ToolsToggle, Converter={StaticResource BoolToVisibility}}" />
+                                    </DataTrigger>
+                                </DataTemplate.Triggers>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
                 </ScrollViewer>
-            </Border>
+            </DockPanel>
             <GridSplitter x:Name="SidebarSplitter" Grid.Column="1" Width="6" Margin="-3,0" HorizontalAlignment="Center" VerticalAlignment="Stretch" Background="Transparent"
                           ResizeBehavior="PreviousAndNext" DragCompleted="OnSplitterDragCompleted" />
 
@@ -164,9 +197,6 @@
                                  Visibility="{Binding IsIndexing, Converter={StaticResource BoolToVisibility}}" />
                     <Ellipse Width="7" Height="7" Margin="0,1,8,0" VerticalAlignment="Center" Fill="{DynamicResource AccentFillColorDefaultBrush}"
                              Visibility="{Binding IsIndexing, Converter={StaticResource InverseBoolToVisibility}}">
-                        <Ellipse.Effect>
-                            <DropShadowEffect BlurRadius="9" ShadowDepth="0" Opacity="0.9" Color="{DynamicResource FrostAccentColor}" />
-                        </Ellipse.Effect>
                     </Ellipse>
                     <TextBlock Text="{Binding IndexStatus}" FontSize="12" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                     <TextBlock Text="{Binding IndexDetail}" FontSize="12" Margin="8,0,0,0" Foreground="{DynamicResource FrostTextSecondaryBrush}" />

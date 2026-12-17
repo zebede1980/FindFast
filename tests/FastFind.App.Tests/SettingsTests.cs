@@ -18,6 +18,19 @@ public sealed class SettingsTests : IDisposable
     private static Settings WithFavourite(string folder) => new() { Favourites = { folder } };
 
     [Fact]
+    public void Appearance_preserves_the_expanded_width_in_icon_mode()
+    {
+        var saved = new Settings { Theme = "Light", Accent = "Windows", CompactMode = true, SidebarRail = true, SidebarWidth = 276 };
+        saved.Save(SettingsPath);
+        var loaded = Settings.Load(SettingsPath);
+        Assert.Equal("Light", loaded.Theme);
+        Assert.Equal("Windows", loaded.Accent);
+        Assert.True(loaded.CompactMode);
+        Assert.True(loaded.SidebarRail);
+        Assert.Equal(276, loaded.SidebarWidth);
+    }
+
+    [Fact]
     public void Saved_settings_load_back()
     {
         var saved = WithFavourite(@"C:\Work");

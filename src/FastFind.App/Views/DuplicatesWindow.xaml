@@ -1,4 +1,4 @@
-<Window x:Class="FastFind.App.Views.DuplicatesWindow"
+<Window Style="{DynamicResource FrostWindow}" x:Class="FastFind.App.Views.DuplicatesWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Duplicate files" Width="1100" Height="720" MinWidth="720" MinHeight="420" WindowStartupLocation="CenterScreen"
@@ -96,7 +96,7 @@
         <Grid Grid.Row="2" Margin="16,6,16,8">
             <DataGrid x:Name="List" AutomationProperties.Name="Duplicate files" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False"
                       CanUserDeleteRows="False" CanUserReorderColumns="False" CanUserSortColumns="False" HeadersVisibility="Column" GridLinesVisibility="None"
-                      RowHeight="29" SelectionMode="Extended" SelectionUnit="FullRow" Background="Transparent" BorderThickness="0" FontSize="13"
+                      RowHeight="{DynamicResource FrostRowHeight}" SelectionMode="Extended" SelectionUnit="FullRow" Background="Transparent" BorderThickness="0" FontSize="13"
                       RowStyle="{StaticResource DuplicateRow}" CellStyle="{StaticResource FrostCellStyle}" ColumnHeaderStyle="{StaticResource FrostHeaderStyle}"
                       EnableRowVirtualization="True"
                       VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" ScrollViewer.CanContentScroll="True"

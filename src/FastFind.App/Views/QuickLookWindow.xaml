@@ -1,4 +1,4 @@
-<Window x:Class="FastFind.App.Views.QuickLookWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+<Window Style="{DynamicResource FrostWindow}" x:Class="FastFind.App.Views.QuickLookWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="Quick Look" Width="960" Height="700"
         MinWidth="580" MinHeight="380" WindowStartupLocation="CenterOwner" FontFamily="{DynamicResource UiFont}"
         PreviewKeyDown="OnKey" UseLayoutRounding="True">

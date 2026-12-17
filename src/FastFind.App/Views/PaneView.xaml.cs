@@ -17,6 +17,11 @@ public partial class PaneView : UserControl
     public PaneView()
     {
         InitializeComponent();
+        Tabs.SelectionChanged += (_, e) =>
+        {
+            if (e.OriginalSource == Tabs && Tabs.SelectedItem is { } selected && Tabs.ItemContainerGenerator.ContainerFromItem(selected) is TabItem header)
+                FrostMotion.Reveal(header);
+        };
         // Any click or keyboard focus inside a pane makes it the active one.
         PreviewMouseDown += (_, _) => Activate();
         GotKeyboardFocus += (_, _) => Activate();

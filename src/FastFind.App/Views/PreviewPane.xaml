@@ -3,9 +3,9 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              Focusable="False">
     <!-- A sheet of glass like the panes beside it -->
-    <Border Margin="4,0,4,4" CornerRadius="12" Background="{DynamicResource FrostPaneBrush}"
+    <Border Margin="4,0,4,4" CornerRadius="12" Background="{DynamicResource FrostDialogBrush}"
             BorderBrush="{DynamicResource FrostCardStrokeBrush}" BorderThickness="1">
-        <Grid Margin="14,12">
+        <Grid Margin="18,16">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
@@ -20,7 +20,7 @@
                 <Image x:Name="Thumb" Stretch="Uniform" StretchDirection="DownOnly" RenderOptions.BitmapScalingMode="HighQuality" />
             </Border>
 
-            <TextBlock x:Name="NameText" Grid.Row="1" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" Visibility="Collapsed"
+            <TextBlock x:Name="NameText" Grid.Row="1" FontSize="17" FontWeight="SemiBold" TextWrapping="Wrap" Visibility="Collapsed"
                        Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
 
             <Grid x:Name="Details" Grid.Row="2" Margin="0,8,0,0" Visibility="Collapsed">

@@ -61,6 +61,7 @@ public partial class FilePaneView : UserControl
         foreach (var column in Grid.Columns)
             DependencyPropertyDescriptor.FromProperty(DataGridColumn.WidthProperty, typeof(DataGridColumn)).AddValueChanged(column, (_, _) => ScheduleLayoutSave());
         DataContextChanged += OnDataContextChanged;
+        FrostMotion.OnExpansion(FilterPanel);
         SizeChanged += OnPaneSizeChanged;
         // Pane shortcuts work wherever the focus is inside the pane (address bar, filter box or file list).
         PreviewKeyDown += (_, e) => { if (HandleKey(e)) e.Handled = true; };
@@ -98,11 +99,25 @@ public partial class FilePaneView : UserControl
         }
     }
 
-    /// <summary>The narrowest pane in which "Copy across" and "Move across" still have room for their words; below it they are icons only.</summary>
-    private const double WidthForAcrossLabels = 600;
-
     private void OnPaneSizeChanged(object sender, SizeChangedEventArgs e)
-        => CopyAcrossLabel.Visibility = MoveAcrossLabel.Visibility = e.NewSize.Width >= WidthForAcrossLabels ? Visibility.Visible : Visibility.Collapsed;
+    {
+        double width = e.NewSize.Width;
+        CopyAcrossLabel.Visibility = MoveAcrossLabel.Visibility = width >= 680 ? Visibility.Visible : Visibility.Collapsed;
+        NewLabel.Visibility = width >= 540 ? Visibility.Visible : Visibility.Collapsed;
+        SubfolderLabel.Visibility = width >= 510 ? Visibility.Visible : Visibility.Collapsed;
+        ArrangeActions(width);
+    }
+
+    private void OnActionsResized(object sender, SizeChangedEventArgs e) => ArrangeActions(ActualWidth);
+
+    private void ArrangeActions(double width)
+    {
+        // The action strip changes width when dual pane commands appear or labels collapse.
+        double reserved = ActionBar.ActualWidth + 18;
+        bool inline = width - reserved >= 490;
+        System.Windows.Controls.Grid.SetRow(ActionBar, inline ? 1 : 2);
+        FilterBar.Margin = new Thickness(inline ? reserved : 0, 6, 0, 0);
+    }
 
     private ScrollViewer? Scroller => ShowingTiles
         ? _tileScroller ??= MainWindow.FindVisualChild<ScrollViewer>(Tiles)
@@ -505,6 +520,7 @@ public partial class FilePaneView : UserControl
                 break;
             case nameof(FileTabViewModel.Breadcrumbs):
                 EndAddressEdit(commit: false);
+                FrostMotion.Reveal(FileSurface);
                 ScrollCrumbsToEnd();
                 break;
             case nameof(FileTabViewModel.EmptyText):
