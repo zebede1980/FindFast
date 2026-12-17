@@ -8,7 +8,7 @@ namespace FastFind.App.ViewModels;
 public sealed class PaneViewModel : ObservableObject
 {
     private readonly IIndexService _index;
-    private readonly Stack<TabState> _closed = new();
+    private readonly Stack<SmartFolder> _closed = new();
     private FileTabViewModel? _selectedTab;
     private bool _isActive;
 
@@ -61,7 +61,7 @@ public sealed class PaneViewModel : ObservableObject
         if (tab == null) return;
         int i = Tabs.IndexOf(tab);
         if (i < 0) return;
-        _closed.Push(tab.ToState());
+        _closed.Push(tab.CaptureSmartFolder(tab.Title));
         Release(tab);
         tab.Dispose();
     }
@@ -104,10 +104,16 @@ public sealed class PaneViewModel : ObservableObject
     public void ReopenClosedTab()
     {
         if (_closed.Count == 0) return;
-        var state = _closed.Pop();
-        var tab = AddTab(state.Location, state.Query, state.Recursive);
+        OpenSaved(_closed.Pop());
+    }
+
+    public void OpenSaved(SmartFolder saved)
+    {
+        var state = saved.Tab;
+        var tab = AddTab(state.Location, state.Query, state.Recursive, select: false);
+        tab.ApplySmartFolder(saved);
         tab.IsLocked = state.Locked;
-        tab.ShowTiles = state.Tiles;
+        SelectedTab = tab;
     }
 
     public void SelectRelative(int delta)

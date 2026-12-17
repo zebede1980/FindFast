@@ -488,6 +488,36 @@ public sealed class OtherPaneTests : IDisposable
     });
 
     [Fact]
+    public void SavedSearchAndReopenPreserveFilterState() => Ui.Run(() =>
+    {
+        var main = Start(dualPane: true);
+        var pane = main.Left;
+        var tab = pane.SelectedTab!;
+        tab.Recursive = true;
+        tab.QueryText = "ext:txt";
+        tab.DateFilter = "Today";
+        tab.MatchCase = true;
+        tab.ShowTiles = true;
+        tab.MinSizeText = "10kb";
+        var settings = new Settings();
+        settings.SmartFolders.Add(tab.CaptureSmartFolder("Texts"));
+        var file = Path.Combine(_root, "settings.json");
+        settings.Save(file);
+        var saved = Settings.Load(file).SmartFolders.Single();
+        pane.OpenSaved(saved);
+        Assert.Equal(saved, pane.SelectedTab!.CaptureSmartFolder("Texts") with { Tab = saved.Tab });
+        pane.CloseTab(pane.SelectedTab);
+        pane.ReopenClosedTab();
+        Assert.Equal("ext:txt", pane.SelectedTab!.QueryText);
+        Assert.True(pane.SelectedTab.Recursive);
+        Assert.True(pane.SelectedTab.ShowTiles);
+        Assert.True(pane.SelectedTab.MatchCase);
+        Assert.Equal("Today", pane.SelectedTab.DateFilter);
+        Assert.Equal("10kb", pane.SelectedTab.MinSizeText);
+        return Task.CompletedTask;
+    });
+
+    [Fact]
     public void TheLockIsShownOnTheTabAndSurvivesClosingAndReopening() => Ui.Run(() =>
     {
         var main = Start(dualPane: true);

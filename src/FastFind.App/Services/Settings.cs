@@ -1,3 +1,4 @@
+using FastFind.Core;
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -6,6 +7,7 @@ namespace FastFind.App.Services;
 
 public sealed class Settings
 {
+    public List<SmartFolder> SmartFolders { get; set; } = new();
     public string Theme { get; set; } = "System";
     public bool IncludeRemovable { get; set; }
     public bool IncludeNetwork { get; set; }
@@ -111,18 +113,15 @@ public sealed class Settings
     /// </summary>
     public void Save(string path)
     {
-        string temp = path + ".tmp";
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             byte[] json = JsonSerializer.SerializeToUtf8Bytes(this, Options);
-            using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
+            StagedFile.Write(path, stream =>
             {
                 stream.Write(json);
                 stream.Flush(flushToDisk: true);
-            }
-            if (File.Exists(path)) File.Replace(temp, path, path + ".bak", ignoreMetadataErrors: true);
-            else File.Move(temp, path);
+            }, backup: path + ".bak");
         }
         catch (Exception ex) { Logger.Warn($"Settings save failed: {ex.Message}"); }
     }
@@ -136,6 +135,24 @@ public sealed class SessionState
     public int RightSelected { get; set; }
     public bool RightActive { get; set; }
 }
+
+public sealed record SmartFolder(string Name, TabState Tab,
+    bool MatchCase,
+    bool UseRegex,
+    bool WholeWord,
+    bool MatchPath,
+    bool FiltersVisible,
+    string TypeFilter,
+    string KindFilter,
+    string ExtensionsText,
+    string MinSizeText,
+    string MaxSizeText,
+    string DateFilter,
+    DateTime? DateFrom,
+    DateTime? DateTo,
+    bool HideHiddenSystem,
+    FastFind.Core.Search.SortField SortField,
+    bool SortDescending);
 
 public sealed class TabState
 {

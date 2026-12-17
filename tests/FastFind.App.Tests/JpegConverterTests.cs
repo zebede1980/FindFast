@@ -8,8 +8,6 @@ namespace FastFind.App.Tests;
 
 public sealed class JpegConverterTests : IDisposable
 {
-    private static readonly Guid HeifContainer = new("E1E62521-6787-405B-A339-500715B5763F");
-
     private readonly string _root = Path.Combine(Path.GetTempPath(), "FastFindJpg_" + Guid.NewGuid().ToString("N"));
 
     public JpegConverterTests() => Directory.CreateDirectory(_root);
@@ -51,25 +49,47 @@ public sealed class JpegConverterTests : IDisposable
         => Assert.Equal(expected, JpegConverter.CanConvert(Path.Combine(@"C:\Pictures", name)));
 
     [Fact]
-    public void A_heic_photo_keeps_its_details_and_is_not_turned_twice()
+    public void A_heic_photo_is_converted_or_reports_the_missing_decoder()
     {
         string heic = Path.Combine(_root, "IMG_0001.HEIC");
-        BitmapEncoder encoder;
-        try { encoder = BitmapEncoder.Create(HeifContainer); }
-        catch (NotSupportedException) { return; } // this PC has no HEIF extension, so there is nothing to test against
+        // Synthetic 64 x 32 HEIC with camera, original date and EXIF orientation 6.
+        File.Copy(Path.Combine(AppContext.BaseDirectory, "Fixtures", "orientation-6.heic"), heic);
 
-        var details = new BitmapMetadata("heif");
+        // Probe WIC independently. A converter failure must never select the no-codec branch.
+        try { Load(heic); }
+        catch (NotSupportedException ex) when (ex.InnerException?.HResult == unchecked((int)0x88982F8B))
+        {
+            var error = Assert.Throws<IOException>(() => JpegConverter.ToJpeg(heic));
+            Assert.Contains("HEIF Image Extensions", error.Message);
+            Assert.Equal(new[] { heic }, Directory.GetFiles(_root));
+            return;
+        }
+
+        AssertPhotoConversion(heic);
+    }
+
+    [Fact]
+    public void Photo_metadata_and_orientation_are_preserved_without_optional_codecs()
+    {
+        // TIFF exposes the same /ifd and /ifd/exif metadata paths through Windows Imaging Component.
+        string tiff = Path.Combine(_root, "IMG_0001.tiff");
+        var details = new BitmapMetadata("tiff");
         details.SetQuery("/ifd/{ushort=271}", "Apple");
-        details.SetQuery("/ifd/{ushort=274}", (ushort)6); // "turn this a quarter" mark, which must not survive
+        details.SetQuery("/ifd/{ushort=274}", (ushort)6);
         details.SetQuery("/ifd/exif", new BitmapMetadata("exif"));
         details.SetQuery("/ifd/exif/{ushort=36867}", "2026:03:01 17:29:07");
+        var encoder = new TiffBitmapEncoder();
         encoder.Frames.Add(BitmapFrame.Create(Solid(64, 32, 0xFFD02020, PixelFormats.Bgr32), null, details, null));
-        using (var stream = File.Create(heic)) encoder.Save(stream);
+        using (var stream = File.Create(tiff)) encoder.Save(stream);
 
-        string jpg = JpegConverter.ToJpeg(heic);
+        AssertPhotoConversion(tiff);
+    }
 
+    private void AssertPhotoConversion(string source)
+    {
+        string jpg = JpegConverter.ToJpeg(source);
         Assert.Equal(Path.Combine(_root, "IMG_0001.jpg"), jpg);
-        Assert.True(File.Exists(heic));
+        Assert.True(File.Exists(source));
         var frame = Load(jpg);
         Assert.Equal("jpg", frame.Metadata is BitmapMetadata m ? m.Format : null);
         var metadata = (BitmapMetadata)frame.Metadata;
@@ -78,6 +98,7 @@ public sealed class JpegConverterTests : IDisposable
         Assert.Equal((ushort)1, metadata.GetQuery("/app1/ifd/{ushort=274}"));
         Assert.Equal((uint)frame.PixelWidth, Convert.ToUInt32(metadata.GetQuery("/app1/ifd/exif/{ushort=40962}")));
         Assert.Equal(64, frame.PixelWidth);
+        Assert.Equal(32, frame.PixelHeight);
     }
 
     [Fact]
@@ -90,7 +111,10 @@ public sealed class JpegConverterTests : IDisposable
         using (var stream = File.Create(webp)) encoder.Save(stream);
         File.WriteAllText(Path.Combine(_root, "sticker.jpg"), "already here");
 
+        string partial = Path.Combine(_root, "sticker (2).jpg.partial");
+        File.WriteAllText(partial, "other program");
         string jpg = JpegConverter.ToJpeg(webp);
+        Assert.Equal("other program", File.ReadAllText(partial));
 
         Assert.Equal(Path.Combine(_root, "sticker (2).jpg"), jpg);
         Assert.Equal("already here", File.ReadAllText(Path.Combine(_root, "sticker.jpg")));

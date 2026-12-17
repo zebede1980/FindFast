@@ -1,3 +1,4 @@
+using FastFind.Core;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Windows.Media;
@@ -45,8 +46,7 @@ public static class JpegConverter
     {
         string folder = Path.GetDirectoryName(path) ?? throw new IOException("The picture has no containing folder.");
         string jpgPath = Path.Combine(folder, FileOperations.UniqueName(folder, Path.GetFileNameWithoutExtension(path), ".jpg"));
-        string temp = jpgPath + ".partial";
-        try
+        StagedFile.Write(jpgPath, output =>
         {
             using (var input = File.OpenRead(path))
             {
@@ -56,16 +56,10 @@ public static class JpegConverter
 
                 var pixels = Opaque(frame);
                 var metadata = CopyMetadata(frame, pixels.PixelWidth, pixels.PixelHeight);
-                Save(pixels, metadata, ColourProfile(frame), temp);
+                Save(pixels, metadata, ColourProfile(frame), output);
             }
-            File.Move(temp, jpgPath);
-            return jpgPath;
-        }
-        catch
-        {
-            try { File.Delete(temp); } catch (Exception) { }
-            throw;
-        }
+        });
+        return jpgPath;
     }
 
     private static string NoDecoderMessage(string path)
@@ -154,7 +148,7 @@ public static class JpegConverter
     }
 
     /// <summary>Writes the JPG, dropping the colour profile and then the details if the encoder will not take them.</summary>
-    private static void Save(BitmapSource pixels, BitmapMetadata metadata, ReadOnlyCollection<ColorContext>? colours, string path)
+    private static void Save(BitmapSource pixels, BitmapMetadata metadata, ReadOnlyCollection<ColorContext>? colours, Stream output)
     {
         var attempts = new List<(BitmapMetadata?, ReadOnlyCollection<ColorContext>?)> { (metadata, colours) };
         if (colours != null) attempts.Add((metadata, null));
@@ -166,7 +160,8 @@ public static class JpegConverter
                 var encoder = new JpegBitmapEncoder { QualityLevel = Quality };
                 var (details, profile) = attempts[i];
                 encoder.Frames.Add(BitmapFrame.Create(pixels, null, details, profile));
-                using var output = File.Create(path);
+                output.Position = 0;
+                output.SetLength(0);
                 encoder.Save(output);
                 return;
             }

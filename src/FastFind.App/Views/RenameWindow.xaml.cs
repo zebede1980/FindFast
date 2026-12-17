@@ -35,7 +35,7 @@ public partial class RenameWindow : Window
 
     private void OnRenameClick(object sender, RoutedEventArgs e)
     {
-        string? error = ShellFileOps.Rename(_path, NameBox.Text.Trim());
+        string? error = App.Operations.Rename(_path, NameBox.Text.Trim());
         if (error != null) { ErrorText.Text = error; return; }
         NewName = NameBox.Text.Trim();
         DialogResult = true;

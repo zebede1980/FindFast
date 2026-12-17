@@ -11,7 +11,7 @@ using FastFind.Core.Search;
 
 namespace FastFind.App.ViewModels;
 
-public enum SidebarKind { Search, Folder, Favourite, PinAction, Drive, Network, Shell }
+public enum SidebarKind { Search, Folder, Favourite, PinAction, SaveSearch, Smart, UndoRename, Compare, Activity, Contents, Drive, Network, Shell }
 
 /// <summary>One entry in the sidebar: a place to go.</summary>
 public sealed class SidebarItem
@@ -20,6 +20,7 @@ public sealed class SidebarItem
     public required string Title { get; init; }
     /// <summary>Folder to navigate to; "" for the search-everywhere view; a shell: target for <see cref="SidebarKind.Shell"/>.</summary>
     public required string Path { get; init; }
+    public SmartFolder? Saved { get; init; }
     public string Detail { get; init; } = "";
     public SidebarKind Kind { get; init; }
     /// <summary>0..1 fill of the drive's capacity bar; negative hides the bar.</summary>
@@ -29,6 +30,7 @@ public sealed class SidebarItem
     public bool IsNearlyFull => UsedFraction >= 0.9;
     public string ToolTip => Kind switch
     {
+        SidebarKind.Smart => $"{Path}\n{Saved?.Tab.Query}",
         SidebarKind.Search => "Search every indexed file and folder (Ctrl+Shift+F)",
         SidebarKind.Shell => "Opens in Windows Explorer",
         SidebarKind.PinAction => "Pins the folder on show in the active pane. You can also drag a folder here, or right-click any folder and choose Pin to sidebar.",
@@ -373,6 +375,19 @@ public sealed class MainViewModel : ObservableObject
             var (places, pinned, drives, system) = t.Result;
             SetGroup("Places", places);
             SetGroup("Pinned", pinned);
+            var smart = App.Settings.SmartFolders.Select(s => new SidebarItem
+            {
+                Title = s.Name, Path = s.Tab.Location, Saved = s, Kind = SidebarKind.Smart, Glyph = "\uE721"
+            }).ToList();
+            smart.Add(new() { Title = "Save current search", Path = "", Kind = SidebarKind.SaveSearch, Glyph = "\uE710" });
+            SetGroup("Smart folders", smart);
+            SetGroup("Tools", new()
+            {
+                new() { Title = "Undo rename", Path = "", Kind = SidebarKind.UndoRename, Glyph = "\uE7A7" },
+                new() { Title = "Compare panes", Path = "", Kind = SidebarKind.Compare, Glyph = "\uE8AB", Detail = "Compare folders (Ctrl+Shift+F7)" },
+                new() { Title = "File activity", Path = "", Kind = SidebarKind.Activity, Glyph = "\uE9D9", Detail = "Watch this folder and its subfolders" },
+                new() { Title = "Search inside files", Path = "", Kind = SidebarKind.Contents, Glyph = "\uE8B6", Detail = "Search text in this tab's results" }
+            });
             SetGroup("Drives", drives);
             SetGroup("Windows", system);
         }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.FromCurrentSynchronizationContext());
@@ -390,13 +405,13 @@ public sealed class MainViewModel : ObservableObject
         {
             group = new SidebarGroup { Title = title };
             // Keep the fixed order regardless of which group appears first.
-            string[] order = { "Places", "Pinned", "Drives", "Windows" };
+            string[] order = { "Places", "Pinned", "Smart folders", "Tools", "Drives", "Windows" };
             int at = Sidebar.Count(g => Array.IndexOf(order, g.Title) < Array.IndexOf(order, title));
             Sidebar.Insert(at, group);
         }
         // Leave the list alone when nothing changed so hover and scroll state are not disturbed every refresh.
         if (group.Items.Count == items.Count && group.Items.Zip(items).All(p => p.First.Title == p.Second.Title && p.First.Path == p.Second.Path
-                && p.First.Detail == p.Second.Detail && Math.Abs(p.First.UsedFraction - p.Second.UsedFraction) < 0.001)) return;
+                && p.First.Saved == p.Second.Saved && p.First.Detail == p.Second.Detail && Math.Abs(p.First.UsedFraction - p.Second.UsedFraction) < 0.001)) return;
         group.Items.Clear();
         foreach (var i in items) group.Items.Add(i);
     }

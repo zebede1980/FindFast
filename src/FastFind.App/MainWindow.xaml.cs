@@ -290,6 +290,7 @@ public partial class MainWindow : Window
         bool handled = true;
 
         if (key == Key.F1 && mods == ModifierKeys.None) ShowHelp();
+        else if (ctrl && shift && !alt && key == Key.F7) ComparePanes();
         else if (ctrl && !alt && key == Key.Q) ExitApplication();
         else if (ctrl && !alt && key == Key.Tab) pane.SelectRelative(shift ? -1 : 1);
         else if (ctrl && !alt && !shift && key >= Key.D1 && key <= Key.D9)
@@ -369,6 +370,25 @@ public partial class MainWindow : Window
     {
         switch (item.Kind)
         {
+            case SidebarKind.UndoRename:
+                UndoRename();
+                break;
+            case SidebarKind.Compare:
+                ComparePanes();
+                break;
+            case SidebarKind.Activity:
+                if (ViewModel.ActiveTab is { IsEverywhere: false } folder) AnalysisWindow.Activity(this, folder.Location);
+                else MessageBox.Show(this, "Open a folder to watch first.");
+                break;
+            case SidebarKind.Contents:
+                if (ViewModel.ActiveTab is { } tab) AnalysisWindow.Contents(this, tab);
+                break;
+            case SidebarKind.SaveSearch:
+                SaveSearch();
+                break;
+            case SidebarKind.Smart:
+                ViewModel.ActivePane.OpenSaved(item.Saved!);
+                break;
             case SidebarKind.Search:
                 SearchEverywhere();
                 break;
@@ -424,6 +444,41 @@ public partial class MainWindow : Window
         }
     }
 
+    private async void UndoRename()
+    {
+        if (App.Operations.LastRename is not { } rename)
+        {
+            MessageBox.Show(this, "No single rename is available to undo in this session.");
+            return;
+        }
+        if (MessageBox.Show(this, $"Rename {rename.To} back to {rename.From}?", "Undo rename",
+            MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        if (await App.Operations.UndoAsync(rename.Id) is { } error) MessageBox.Show(this, error);
+        else ViewModel.RefreshFolderViews();
+    }
+
+    private void ComparePanes()
+    {
+        if (ViewModel.IsDualPane && ViewModel.Left.SelectedTab is { IsEverywhere: false } left &&
+            ViewModel.Right.SelectedTab is { IsEverywhere: false } right)
+            AnalysisWindow.Compare(this, left.Location, right.Location);
+        else MessageBox.Show(this, "Open a folder in each pane to compare them.");
+    }
+
+    private void SaveSearch(SmartFolder? existing = null)
+    {
+        if (ViewModel.ActiveTab is not { } tab) return;
+        var folders = App.Settings.SmartFolders;
+        var prompt = new PromptWindow("Smart folder", "Name", existing?.Name ?? tab.QueryText, "Save", name =>
+            name.Length == 0 ? "Enter a name." : folders.Any(f => f != existing && f.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
+                ? "That name is already taken." : null) { Owner = this };
+        if (prompt.ShowDialog() != true) return;
+        if (existing == null) folders.Add(tab.CaptureSmartFolder(prompt.Value));
+        else folders[folders.IndexOf(existing)] = existing with { Name = prompt.Value };
+        App.Settings.Save();
+        ViewModel.RefreshSidebar();
+    }
+
     private void OnSidebarRightClick(object sender, MouseButtonEventArgs e)
     {
         if (ItemOf(sender) is not { } item || item.Kind is SidebarKind.Search or SidebarKind.Shell or SidebarKind.PinAction) return;
@@ -434,6 +489,21 @@ public partial class MainWindow : Window
             mi.Click += (_, _) => action();
             menu.Items.Add(mi);
         }
+        if (item.Saved is { } saved)
+        {
+            Add("Open in new tab", () => GoToSidebarItem(item, true));
+            Add("Rename", () => SaveSearch(saved));
+            Add("Remove from sidebar", () =>
+            {
+                App.Settings.SmartFolders.Remove(saved);
+                App.Settings.Save();
+                ViewModel.RefreshSidebar();
+            });
+            menu.IsOpen = true;
+            e.Handled = true;
+            return;
+        }
+        if (item.Path.Length == 0) return;
         if (BitLocker.LockedRoot(item.Path) != null) Add("Unlock drive…", () => WhenUnlocked(item.Path, () => { }));
         Add("Open", () => GoToSidebarItem(item, false));
         Add("Open in new tab", () => GoToSidebarItem(item, true));

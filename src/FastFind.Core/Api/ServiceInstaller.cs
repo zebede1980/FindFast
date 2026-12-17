@@ -186,13 +186,19 @@ public static class ServiceInstaller
     {
         string? installer = WindowsIdentity.GetCurrent().User?.Value;
         bool runAsSystem = !string.Equals(installer, userSid, StringComparison.OrdinalIgnoreCase);
+        bool created = false;
         string xmlPath = Path.Combine(Path.GetTempPath(), $"fastfind-task-{Guid.NewGuid():N}.xml");
         try
         {
             string folder = InstallDirectory(userSid);
             RunSchtasks("/end", "/tn", TaskName(userSid));
             CopyPayload(Path.GetDirectoryName(exePath)!, folder);
-            File.WriteAllText(xmlPath, BuildTaskXml(Path.Combine(folder, ExeName), userSid, runAsSystem), Encoding.Unicode);
+            using (var file = new FileStream(xmlPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                created = true;
+                using var writer = new StreamWriter(file, Encoding.Unicode);
+                writer.Write(BuildTaskXml(Path.Combine(folder, ExeName), userSid, runAsSystem));
+            }
             var (code, output) = RunSchtasks("/create", "/tn", TaskName(userSid), "/xml", xmlPath, "/f");
             if (code != 0) return $"Could not register the scheduled task: {output}";
             (code, output) = RunSchtasks("/run", "/tn", TaskName(userSid));
@@ -204,7 +210,7 @@ public static class ServiceInstaller
         }
         finally
         {
-            try { File.Delete(xmlPath); } catch (Exception) { }
+            try { if (created) File.Delete(xmlPath); } catch (Exception) { }
         }
     }
 

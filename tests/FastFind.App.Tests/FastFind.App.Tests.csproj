@@ -10,6 +10,7 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
   </ItemGroup>
   <ItemGroup>
+    <None Update="Fixtures\orientation-6.heic" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="..\..\src\FastFind.App\FastFind.App.csproj" />
     <ProjectReference Include="..\..\src\FastFind.Core\FastFind.Core.csproj" />
   </ItemGroup>

@@ -83,30 +83,15 @@ public static class FileOperations
         return window == null ? IntPtr.Zero : new WindowInteropHelper(window).Handle;
     }
 
-    /// <summary>Copies the items into <paramref name="folder"/>. Copying into the folder an item already lives in makes "name - Copy".</summary>
-    public static void Copy(IReadOnlyList<string> paths, string folder, Action<Outcome>? done = null)
-        => Run(Kind.Copy, paths, folder, done);
-
-    public static void Move(IReadOnlyList<string> paths, string folder, Action<Outcome>? done = null)
-        => Run(Kind.Move, paths, folder, done);
-
-    /// <summary>Sends the items to the Recycle Bin. Windows warns before destroying anything that cannot be recycled.</summary>
-    public static void Recycle(IReadOnlyList<string> paths, Action<Outcome>? done = null)
-        => Run(Kind.Recycle, paths, null, done);
-
-    /// <summary>Deletes without the Recycle Bin. The caller is responsible for having confirmed this with the user.</summary>
-    public static void DeletePermanently(IReadOnlyList<string> paths, Action<Outcome>? done = null)
-        => Run(Kind.DeletePermanently, paths, null, done);
-
-    private static void Run(Kind kind, IReadOnlyList<string> paths, string? folder, Action<Outcome>? done)
+    internal static Task<Outcome> RunAsync(Kind kind, IReadOnlyList<string> paths, string? folder, CancellationToken ct)
     {
-        if (paths.Count == 0) return;
+        var completion = new TaskCompletionSource<Outcome>(TaskCreationOptions.RunContinuationsAsynchronously);
         var items = paths.ToArray();
         IntPtr owner = OwnerHandle();
-        var dispatcher = Application.Current?.Dispatcher;
 
         var thread = new Thread(() =>
         {
+            if (ct.IsCancellationRequested) { completion.SetCanceled(ct); return; }
             Outcome outcome;
             try
             {
@@ -120,11 +105,12 @@ public static class FileOperations
                 if (!cancelled) Logger.Warn($"{kind} failed: {ex.Message}");
                 outcome = new Outcome(kind, items.Length, true, cancelled ? null : ex.Message);
             }
-            if (done != null) dispatcher?.BeginInvoke(() => done(outcome));
+            completion.SetResult(outcome);
         })
         { IsBackground = true, Name = "FastFind file operation" };
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
+        return completion.Task;
     }
 
     private static bool Perform(Kind kind, string[] items, string? folder, IntPtr owner)
@@ -158,23 +144,22 @@ public static class FileOperations
             if (owner != IntPtr.Zero) op.SetOwnerWindow(owner);
 
             IShellItem? destination = folder != null ? ShellItem(folder) : null;
-            int queued = 0;
+            // Queue the whole request before starting it. Do not silently skip vanished sources
+            // and report the entire selection as successfully transferred.
             foreach (var path in items)
             {
-                IShellItem item;
-                try { item = ShellItem(path); }
-                catch (Exception) { continue; } // vanished since it was listed
+                var item = ShellItem(path);
                 switch (kind)
                 {
                     case Kind.Copy: op.CopyItem(item, destination!, null, IntPtr.Zero); break;
                     case Kind.Move: op.MoveItem(item, destination!, null, IntPtr.Zero); break;
-                    default: op.DeleteItem(item, IntPtr.Zero); break;
+                    case Kind.Recycle:
+                    case Kind.DeletePermanently: op.DeleteItem(item, IntPtr.Zero); break;
+                    default: throw new ArgumentOutOfRangeException(nameof(kind));
                 }
-                queued++;
             }
-            if (queued == 0) return true;
             op.PerformOperations();
-            op.GetAnyOperationsAborted(out bool aborted);
+            Marshal.ThrowExceptionForHR(op.GetAnyOperationsAborted(out bool aborted));
             return aborted;
         }
         finally

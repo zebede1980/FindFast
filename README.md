@@ -67,6 +67,39 @@ the empty space stands in for the column headings. Each tab remembers which view
 * `FastFind.exe C:\some\folder` opens that folder in the running window. Settings can add **Open in FastFind** to the
   right-click menu of folders and drives in Windows.
 
+### Safe output and bulk rename recovery
+
+* ZIP creation and JPG conversion use exclusive, randomly named temporary files beside the destination.
+  FastFind publishes the result only after writing succeeds. It leaves existing outputs and .partial files alone.
+* Bulk rename requires a clean preview. FastFind checks for conflicts before moving anything, then records the
+  original, temporary and final paths and volume/file IDs under %LOCALAPPDATA%\FastFind\RenameRecovery.
+  Links, duplicate file identities and items without a verifiable identity are refused.
+* If a move fails, FastFind tries to undo the entire batch, including nested folders and swaps. If a name is
+  occupied or an item cannot be verified, the recovery record is kept. After an interruption the next launch
+  offers to restore original names. Declining leaves the record for later. Reconnect missing drives or resolve
+  name conflicts before retrying. Successful batches and completed recoveries discard their records.
+
+### Search and analysis tools
+
+* Middle-click a folder in the list or thumbnail grid to open it in a new tab. **Ctrl+Shift+T** restores the last
+  closed tab in the active pane, including filters and sort order.
+* **Smart folders** in the sidebar saves a named copy of the current tab. Open a saved search to rerun it in a
+  new tab. Right-click to rename or remove it.
+* **Compare panes** (Ctrl+Shift+F7) reads the folders in both panes independently of filters. Choose recursion,
+  differences only, or SHA-256 verification and refresh. Matching metadata alone does not prove identical content.
+  Links and online-only items are skipped. Double-click a row to locate the item. Comparison is read-only.
+* **File activity** watches the current folder and subfolders while open. Filter by action or path, pause or clear.
+  Only the latest 2,000 displayed events are kept. Notifications can repeat or be lost under load. Pausing stops recording.
+* **Search inside files** searches the active tab's scope and filters as captured when the window opened. Enter
+  literal text and press Enter. The first matching line per file is highlighted. Supports common text, code, CSV,
+  JSON and XML extensions with UTF-8 or BOM-marked Unicode. Skips links and online-only files. Double-click to locate.
+* **Disk history** is beside Refresh in the disk usage map (Ctrl+U). Opening history saves the first measurement
+  used that day for this root. Refresh the map and reopen history to compare. The latest 30 recorded days of
+  folder paths, sizes and counts are stored locally in %LOCALAPPDATA%\FastFind\History. No background schedule.
+  Totals include descendants. Moves appear as removals and additions, and inaccessible folders can affect comparisons.
+* **Undo rename** in the sidebar checks identity and timestamps before reversing the latest tracked single rename.
+  Up to 50 renames are remembered for the session. Bulk changes and shell transfers are excluded.
+
 ### Things the index makes possible
 
 * **Instant search** over every file and folder on your drives: a parallel scan over an in-memory name table (the
@@ -257,7 +290,7 @@ dotnet test
 
 * FastFind browses real paths: drive letters and UNC shares. Virtual shell locations (This PC, Recycle Bin, phones,
   inside zip files) are handed to Explorer; the sidebar has links for the first two.
-* There is no undo (Ctrl+Z) for file operations; deleted items can be restored from the Recycle Bin.
+* Undo is limited to individual renames. Recycled items can be restored from the Recycle Bin.
 * Hard links are shown once (the first Win32 name in the MFT record).
 * Mapped drive letters are not visible to an elevated process, so index network locations by their UNC path.
 * In directory-walk mode, changes made while nothing is running are reconciled by the background rescan at start-up.

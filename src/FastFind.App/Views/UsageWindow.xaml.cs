@@ -79,6 +79,13 @@ public partial class UsageWindow : Window
 
     // ---- loading ----
 
+    private DateTime _measured;
+
+    private void OnHistory(object sender, RoutedEventArgs e)
+    {
+        if (_tree is { } tree) AnalysisWindow.History(this, tree, _measured);
+    }
+
     private async Task LoadAsync()
     {
         _loading?.Cancel();
@@ -88,7 +95,7 @@ public partial class UsageWindow : Window
         LoadingBar.IsIndeterminate = true;
         LoadingText.Text = "Measuring…";
         SummaryText.Text = "";
-        RefreshButton.IsEnabled = false;
+        HistoryButton.IsEnabled = RefreshButton.IsEnabled = false;
         var sw = Stopwatch.StartNew();
         SizeTree? tree = null;
         bool fromIndex = false;
@@ -126,7 +133,9 @@ public partial class UsageWindow : Window
             _sourceText = (fromIndex ? "from the index" : "read from disk") + $" at {DateTime.Now:HH:mm} in {sw.Elapsed.TotalSeconds:0.0}s";
             RefreshButton.IsEnabled = true;
             LoadingPanel.Visibility = Visibility.Collapsed;
+            _measured = DateTime.Now;
             ShowTree(tree);
+            HistoryButton.IsEnabled = true;
         }
         catch (OperationCanceledException) { }
         catch (Exception ex)
@@ -597,23 +606,19 @@ public partial class UsageWindow : Window
     }
 
     /// <summary>Deletes an item the user has agreed to delete, then takes it off the map once it is really gone.</summary>
-    private void DeleteConfirmed(int node, bool permanent)
+    private async void DeleteConfirmed(int node, bool permanent)
     {
         var tree = _tree;
         if (tree == null) return;
         string path = tree.GetPath(node);
-        Action<FileOperations.Outcome> done = outcome =>
-        {
-            (Application.Current?.MainWindow as MainWindow)?.ViewModel.RefreshFolderViews();
-            if (outcome.Error != null) StatusText.Text = $"Delete failed: {outcome.Error}";
-            // Trust the disk, not the outcome: a delete that was partly refused leaves the item where it was.
-            if (!ReferenceEquals(tree, _tree) || File.Exists(path) || Directory.Exists(path)) return;
-            long freed = tree.Size(node);
-            Forget(node);
-            StatusText.Text = permanent ? $"Deleted {path}: {SizeParser.Format(freed)} freed." : $"Sent {path} to the Recycle Bin: {SizeParser.Format(freed)} will be free once the bin is emptied.";
-        };
-        if (permanent) FileOperations.DeletePermanently(new[] { path }, done);
-        else FileOperations.Recycle(new[] { path }, done);
+        var outcome = await App.Operations.ExecuteAsync(new(permanent ? FileOperations.Kind.DeletePermanently : FileOperations.Kind.Recycle, new[] { path }));
+        (Application.Current?.MainWindow as MainWindow)?.ViewModel.RefreshFolderViews();
+        if (outcome.Error != null) StatusText.Text = $"Delete failed: {outcome.Error}";
+        // Trust the disk, not the outcome: a delete that was partly refused leaves the item where it was.
+        if (!ReferenceEquals(tree, _tree) || File.Exists(path) || Directory.Exists(path)) return;
+        long freed = tree.Size(node);
+        Forget(node);
+        StatusText.Text = permanent ? $"Deleted {path}: {SizeParser.Format(freed)} freed." : $"Sent {path} to the Recycle Bin: {SizeParser.Format(freed)} will be free once the bin is emptied.";
     }
 
     /// <summary>Takes a deleted item out of the tree, the list and the map.</summary>

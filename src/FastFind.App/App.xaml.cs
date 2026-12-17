@@ -15,6 +15,7 @@ public partial class App : Application
     public static Settings Settings { get; private set; } = new();
 
     /// <summary>The file index, wherever it lives (the elevated index service, or this process).</summary>
+    public static IFileOperationService Operations { get; } = new FileOperationService();
     public static IndexHost Index { get; private set; } = null!;
 
     /// <summary>Registered window message broadcast by a second launch to make the running instance show itself.</summary>
@@ -84,6 +85,7 @@ public partial class App : Application
         var window = new MainWindow();
         MainWindow = window;
         window.Show();
+        Dispatcher.BeginInvoke(() => OfferRenameRecovery(window));
         if (openPath != null) window.ViewModel.OpenPath(openPath, newTab: true);
 
         _runtimeGuard = new RuntimeGuard();
@@ -96,6 +98,37 @@ public partial class App : Application
         try { System.Runtime.InteropServices.Marshal.Prelink(typeof(App).GetMethod(nameof(MessageBoxW), System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!); }
         catch (Exception) { }
         _runtimeGuard.Start();
+    }
+
+    private static void OfferRenameRecovery(MainWindow window)
+    {
+        try
+        {
+            if (!Directory.Exists(BulkRename.RecoveryDirectory)) return;
+            foreach (string path in Directory.GetFiles(BulkRename.RecoveryDirectory, "*.json"))
+            {
+                if (!Guid.TryParseExact(Path.GetFileNameWithoutExtension(path), "N", out _)) continue;
+                bool accepted = false;
+                var errors = BulkRename.Recover(path, plan =>
+                {
+                    string sample = string.Join(Environment.NewLine, plan.Take(5).Select(entry => entry.Source));
+                    accepted = MessageBox.Show(window,
+                        $"An interrupted bulk rename involved {plan.Length:N0} items. Restore their original names?\n\n{sample}\n\n" +
+                        $"Recovery record: {path}\n\nExisting files will not be overwritten. Choose No to keep the record for the next launch.",
+                        "Recover interrupted rename", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes;
+                    return accepted;
+                });
+                if (accepted) window.ViewModel.RefreshFolderViews();
+                if (errors.Count != 0)
+                {
+                    Logger.Warn($"Rename recovery {path}: {string.Join("; ", errors)}");
+                    MessageBox.Show(window, $"Recovery record retained at {path}\n\n{string.Join(Environment.NewLine, errors.Take(5))}",
+                        "Rename recovery needs attention", MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
+                else if (accepted) MessageBox.Show(window, "Original names restored.", "Rename recovery");
+            }
+        }
+        catch (Exception ex) { Logger.Warn($"Could not check rename recovery records: {ex.Message}"); }
     }
 
     // ---- surviving a .NET update ----

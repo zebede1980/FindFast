@@ -18,12 +18,15 @@ public static class IndexCache
     {
         Directory.CreateDirectory(cacheDirectory);
         string path = PathFor(cacheDirectory, index.Root);
-        string temp = path + ".tmp";
+        StagedFile.Write(path, stream => WriteIndex(index, stream), overwrite: true, bufferSize: 1 << 20);
+    }
+
+    private static void WriteIndex(VolumeIndex index, Stream stream)
+    {
         index.Lock.EnterReadLock();
         try
         {
-            using var stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20);
-            using var w = new BinaryWriter(stream, Encoding.UTF8);
+            using var w = new BinaryWriter(stream, Encoding.UTF8, leaveOpen: true);
             w.Write(Magic);
             w.Write(Version);
             w.Write(index.Root);
@@ -52,7 +55,6 @@ public static class IndexCache
         {
             index.Lock.ExitReadLock();
         }
-        File.Move(temp, path, overwrite: true);
     }
 
     public static VolumeIndex? TryLoad(string cacheDirectory, string root, TimeSpan maxAge)

@@ -128,6 +128,9 @@
                         <TextBlock Text="Names" FontSize="12" VerticalAlignment="Center" />
                     </StackPanel>
                 </ToggleButton>
+                <Button x:Name="HistoryButton" Style="{StaticResource IconButton}" Content="&#xE81C;" Margin="8,0,0,0"
+                        WindowChrome.IsHitTestVisibleInChrome="True" Click="OnHistory" IsEnabled="False"
+                        ToolTip="Disk history · save today's folder totals and compare measurements" AutomationProperties.Name="Disk history" />
                 <Button x:Name="RefreshButton" Style="{StaticResource IconButton}" Content="&#xE72C;" Margin="8,0,0,0" Click="OnRefreshClick"
                         WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="Measure again (F5)" AutomationProperties.Name="Measure again" />
             </StackPanel>

@@ -378,9 +378,7 @@ public partial class DuplicatesWindow : Window
             if (plan.Delete.Count > 0)
             {
                 var going = plan.Delete.ToHashSet(StringComparer.OrdinalIgnoreCase);
-                var done = new TaskCompletionSource<FileOperations.Outcome>();
-                FileOperations.Recycle(plan.Delete, done.SetResult);
-                error = (await done.Task).Error;
+                error = (await App.Operations.ExecuteAsync(new(FileOperations.Kind.Recycle, plan.Delete))).Error;
 
                 (Application.Current?.MainWindow as MainWindow)?.ViewModel.RefreshFolderViews();
                 if (!ReferenceEquals(list, _list)) return;

@@ -69,7 +69,8 @@ public partial class BulkRenameWindow : Window
         int extMode = ExtModeBox.SelectedIndex;
         string newExt = ExtBox.Text.Trim().TrimStart('.');
 
-        var seen = new Dictionary<string, PreviewRow>(StringComparer.OrdinalIgnoreCase);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var sources = _rows.Select(r => r.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
         int changes = 0, problems = 0;
         foreach (var row in _rows)
         {
@@ -78,12 +79,13 @@ public partial class BulkRenameWindow : Window
             bool includeExt = extMode == 2 && !row.IsDirectory;
             string work = includeExt ? row.OldName : stem;
 
+            bool timedOut = false;
             if (find.Length > 0)
             {
                 if (regex != null)
                 {
                     try { work = regex.Replace(work, replace); }
-                    catch (RegexMatchTimeoutException) { }
+                    catch (RegexMatchTimeoutException) { timedOut = true; }
                 }
                 else if (!useRegex) work = work.Replace(find, replace, comparison);
             }
@@ -113,59 +115,34 @@ public partial class BulkRenameWindow : Window
             string dir = System.IO.Path.GetDirectoryName(row.Path) ?? "";
             string target = System.IO.Path.Combine(dir, newName);
             if (regexError != null) { row.Status = "Invalid regex"; row.IsProblem = true; }
-            else if (newName.Length == 0 || newName.IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) >= 0 || newName is "." or "..") { row.Status = "Invalid name"; row.IsProblem = true; }
+            else if (timedOut) { row.Status = "Regex timed out"; row.IsProblem = true; }
+            else if (FileOperations.ValidateName(newName) != null) { row.Status = "Invalid name"; row.IsProblem = true; }
+            else if (!seen.Add(target)) { row.Status = "Duplicate new name"; row.IsProblem = true; }
             else if (string.Equals(newName, row.OldName, StringComparison.Ordinal)) { row.Status = "Unchanged"; row.IsUnchanged = true; }
-            else if (seen.TryGetValue(target, out _)) { row.Status = "Duplicate new name"; row.IsProblem = true; }
-            else if (!string.Equals(target, row.Path, StringComparison.OrdinalIgnoreCase) && (File.Exists(target) || Directory.Exists(target)) && !_rows.Any(r => r.Path.Equals(target, StringComparison.OrdinalIgnoreCase)))
+            else if (!string.Equals(target, row.Path, StringComparison.OrdinalIgnoreCase) && (File.Exists(target) || Directory.Exists(target)) && !sources.Contains(target))
             { row.Status = "Already exists"; row.IsProblem = true; }
             else row.Status = "Will rename";
-            if (!row.IsProblem && !row.IsUnchanged) { seen[target] = row; changes++; }
+            if (!row.IsProblem && !row.IsUnchanged) changes++;
             if (row.IsProblem) problems++;
         }
         PreviewGrid.Items.Refresh();
-        SummaryText.Text = $"{_rows.Count:N0} items · {changes:N0} will change" + (problems > 0 ? $" · {problems:N0} with problems (skipped)" : "") + (regexError != null ? $" · {regexError}" : "");
-        ApplyButton.IsEnabled = changes > 0;
+        SummaryText.Text = $"{_rows.Count:N0} items · {changes:N0} will change" + (problems > 0 ? $" · {problems:N0} with problems to fix" : "") + (regexError != null ? $" · {regexError}" : "");
+        ApplyButton.IsEnabled = changes > 0 && problems == 0;
     }
 
     private void OnApplyClick(object sender, RoutedEventArgs e)
     {
-        // Two phases so swaps (a→b, b→a) work: first move everything to a temporary name, then to the final name.
-        var todo = _rows.Where(r => !r.IsProblem && !r.IsUnchanged).ToList();
-        var temps = new List<(PreviewRow Row, string Temp)>();
-        var errors = new List<string>();
-        foreach (var row in todo)
-        {
-            string dir = System.IO.Path.GetDirectoryName(row.Path) ?? "";
-            string temp = System.IO.Path.Combine(dir, $"~ff-rename-{Guid.NewGuid():N}");
-            try
-            {
-                if (row.IsDirectory) Directory.Move(row.Path, temp); else File.Move(row.Path, temp);
-                temps.Add((row, temp));
-            }
-            catch (Exception ex) { errors.Add($"{row.OldName}: {ex.Message}"); }
-        }
-        foreach (var (row, temp) in temps)
-        {
-            string dir = System.IO.Path.GetDirectoryName(row.Path) ?? "";
-            string target = System.IO.Path.Combine(dir, row.NewName);
-            try
-            {
-                if (row.IsDirectory) Directory.Move(temp, target); else File.Move(temp, target);
-                RenamedCount++;
-            }
-            catch (Exception ex)
-            {
-                errors.Add($"{row.OldName} → {row.NewName}: {ex.Message}");
-                try { if (row.IsDirectory) Directory.Move(temp, row.Path); else File.Move(temp, row.Path); } catch (Exception) { }
-            }
-        }
+        var result = App.Operations.RenameMany(_rows.Where(r => !r.IsProblem && !r.IsUnchanged)
+            .Select(r => new RenameItem(r.Path, r.NewName, r.IsDirectory)));
+        RenamedCount = result.Completed;
+        var errors = result.Errors;
         if (errors.Count > 0)
         {
             Logger.Warn("Bulk rename errors: " + string.Join("; ", errors));
             MessageBox.Show(this, string.Join(Environment.NewLine, errors.Take(15)) + (errors.Count > 15 ? $"{Environment.NewLine}… and {errors.Count - 15} more" : ""),
-                $"{RenamedCount} renamed, {errors.Count} failed", MessageBoxButton.OK, MessageBoxImage.Warning);
+                "Bulk rename stopped", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
-        DialogResult = true;
+        DialogResult = errors.Count == 0;
         Close();
     }
 }

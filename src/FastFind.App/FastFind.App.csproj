@@ -24,5 +24,6 @@
     <!-- WinForms is only used for the tray icon; keep its namespace out of the implicit usings to avoid clashes with WPF types. -->
     <Using Remove="System.Windows.Forms" />
     <Using Remove="System.Drawing" />
+    <InternalsVisibleTo Include="FastFind.App.Tests" />
   </ItemGroup>
 </Project>

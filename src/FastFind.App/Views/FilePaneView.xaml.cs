@@ -745,6 +745,13 @@ public partial class FilePaneView : UserControl
 
     private void OnGridPreviewMouseDown(object sender, MouseButtonEventArgs e)
     {
+        if (e.ChangedButton == MouseButton.Middle && e.OriginalSource is DependencyObject source &&
+            ItemContainerAt(source)?.DataContext is FileRow { IsDirectory: true, IsDeleted: false } folder)
+        {
+            Pane?.AddTab(folder.FullPath);
+            e.Handled = true;
+            return;
+        }
         // The extra mouse buttons go back and forward, as in Explorer and browsers.
         if (e.ChangedButton == MouseButton.XButton1) { Vm?.GoBack(); e.Handled = true; }
         else if (e.ChangedButton == MouseButton.XButton2) { Vm?.GoForward(); e.Handled = true; }
@@ -1054,27 +1061,23 @@ public partial class FilePaneView : UserControl
     private static string Count(int n) => $"{n:N0} {(n == 1 ? "item" : "items")}";
 
     /// <summary>Copies or moves files into a folder with the Windows progress dialog, then brings both panes up to date.</summary>
-    private void Transfer(IReadOnlyList<string> paths, string folder, bool move, Action? afterMove = null)
+    private async void Transfer(IReadOnlyList<string> paths, string folder, bool move, Action? afterMove = null)
     {
         var vm = Vm;
         var main = MainVm;
         string firstName = Path.GetFileName(paths[0].TrimEnd('\\'));
-        Action<FileOperations.Outcome> done = outcome =>
+        var outcome = await App.Operations.ExecuteAsync(new(move ? FileOperations.Kind.Move : FileOperations.Kind.Copy, paths, folder));
+        if (outcome.Error != null) vm?.SetTransientStatus($"{(move ? "Move" : "Copy")} failed: {outcome.Error}");
+        else if (!outcome.Aborted)
         {
-            if (outcome.Error != null) vm?.SetTransientStatus($"{(move ? "Move" : "Copy")} failed: {outcome.Error}");
-            else if (!outcome.Aborted)
-            {
-                afterMove?.Invoke();
-                // Select what arrived if the destination is on show in a pane.
-                var target = main?.AllTabs.FirstOrDefault(t => t.IsSelectedTab && t.Mode == ViewMode.Folder && string.Equals(t.Location, PathUtil.Normalize(folder), StringComparison.OrdinalIgnoreCase));
-                if (target != null) target.PendingSelectName = firstName;
-            }
-            main?.RefreshFolderViews();
-            if (outcome.Error == null && !outcome.Aborted)
-                vm?.SetTransientStatus($"{(move ? "Moved" : "Copied")} {Count(paths.Count)} to {PathUtil.LeafName(folder)}.");
-        };
-        if (move) FileOperations.Move(paths, folder, done);
-        else FileOperations.Copy(paths, folder, done);
+            afterMove?.Invoke();
+            // Select what arrived if the destination is on show in a pane.
+            var target = main?.AllTabs.FirstOrDefault(t => t.IsSelectedTab && t.Mode == ViewMode.Folder && string.Equals(t.Location, PathUtil.Normalize(folder), StringComparison.OrdinalIgnoreCase));
+            if (target != null) target.PendingSelectName = firstName;
+        }
+        main?.RefreshFolderViews();
+        if (outcome.Error == null && !outcome.Aborted)
+            vm?.SetTransientStatus($"{(move ? "Moved" : "Copied")} {Count(paths.Count)} to {PathUtil.LeafName(folder)}.");
     }
 
     /// <summary>F5 / F6: send the selection to the folder shown in the other pane.</summary>
@@ -1109,7 +1112,7 @@ public partial class FilePaneView : UserControl
         Transfer(paths, dialog.FolderName, move);
     }
 
-    private void DeleteSelected(bool permanent)
+    private async void DeleteSelected(bool permanent)
     {
         var paths = SelectedPaths();
         if (paths.Count == 0) return;
@@ -1127,14 +1130,10 @@ public partial class FilePaneView : UserControl
             var answer = MessageBox.Show(Window.GetWindow(this), $"Send {what} to the Recycle Bin?", "Delete", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.Yes);
             if (answer != MessageBoxResult.Yes) return;
         }
-        Action<FileOperations.Outcome> done = outcome =>
-        {
-            main?.RefreshFolderViews();
-            if (outcome.Error != null) vm?.SetTransientStatus($"Delete failed: {outcome.Error}");
-            else if (!outcome.Aborted) vm?.SetTransientStatus(permanent ? $"Deleted {Count(paths.Count)}." : $"Sent {Count(paths.Count)} to the Recycle Bin.");
-        };
-        if (permanent) FileOperations.DeletePermanently(paths, done);
-        else FileOperations.Recycle(paths, done);
+        var outcome = await App.Operations.ExecuteAsync(new(permanent ? FileOperations.Kind.DeletePermanently : FileOperations.Kind.Recycle, paths));
+        main?.RefreshFolderViews();
+        if (outcome.Error != null) vm?.SetTransientStatus($"Delete failed: {outcome.Error}");
+        else if (!outcome.Aborted) vm?.SetTransientStatus(permanent ? $"Deleted {Count(paths.Count)}." : $"Sent {Count(paths.Count)} to the Recycle Bin.");
     }
 
     // ---- rename and create ----
@@ -1159,9 +1158,9 @@ public partial class FilePaneView : UserControl
         var rows = SelectedRows();
         if (rows.Count == 0) return;
         var dialog = new BulkRenameWindow(rows.Select(r => r.FullPath)) { Owner = Window.GetWindow(this) };
-        if (dialog.ShowDialog() != true) return;
+        bool success = dialog.ShowDialog() == true;
         MainVm?.RefreshFolderViews();
-        Vm?.SetTransientStatus($"Renamed {Count(dialog.RenamedCount)}.");
+        if (success) Vm?.SetTransientStatus($"Renamed {Count(dialog.RenamedCount)}.");
     }
 
     /// <summary>The folder new items are created in: the one on show (a search view has none).</summary>
@@ -1179,7 +1178,7 @@ public partial class FilePaneView : UserControl
         string? folder = CreationFolder();
         if (folder == null) return;
         Create(folder, "New folder", "Name for the new folder in " + folder, FileOperations.UniqueName(folder, "New folder"), -1,
-            name => FileOperations.CreateFolder(folder, name, out string? error) == null ? error : null);
+            name => App.Operations.Create(folder, name, true));
     }
 
     public void NewFile()
@@ -1188,7 +1187,7 @@ public partial class FilePaneView : UserControl
         if (folder == null) return;
         string initial = FileOperations.UniqueName(folder, "New file", ".txt");
         Create(folder, "New file", "Name for the new file in " + folder, initial, initial.Length - 4,
-            name => FileOperations.CreateFile(folder, name, out string? error) == null ? error : null);
+            name => App.Operations.Create(folder, name, false));
     }
 
     private void Create(string folder, string title, string label, string initial, int selectLength, Func<string, string?> create)

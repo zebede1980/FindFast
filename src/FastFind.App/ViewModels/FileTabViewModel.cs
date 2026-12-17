@@ -421,7 +421,32 @@ public sealed class FileTabViewModel : ObservableObject, IDisposable
         else _debounce.Start();
     }
 
-    private SearchRequest BuildRequest()
+    public SmartFolder CaptureSmartFolder(string name) => new(name, ToState(),
+        MatchCase, UseRegex, WholeWord, MatchPath, FiltersVisible, TypeFilter, KindFilter,
+        ExtensionsText, MinSizeText, MaxSizeText, DateFilter, DateFrom, DateTo, HideHiddenSystem, SortField, SortDescending);
+
+    public void ApplySmartFolder(SmartFolder saved)
+    {
+        ShowTiles = saved.Tab.Tiles;
+        MatchCase = saved.MatchCase;
+        UseRegex = saved.UseRegex;
+        WholeWord = saved.WholeWord;
+        MatchPath = saved.MatchPath;
+        FiltersVisible = saved.FiltersVisible;
+        TypeFilter = saved.TypeFilter;
+        KindFilter = saved.KindFilter;
+        ExtensionsText = saved.ExtensionsText;
+        MinSizeText = saved.MinSizeText;
+        MaxSizeText = saved.MaxSizeText;
+        DateFilter = saved.DateFilter;
+        DateFrom = saved.DateFrom;
+        DateTo = saved.DateTo;
+        HideHiddenSystem = saved.HideHiddenSystem;
+        _sortField = saved.SortField;
+        _sortDescending = saved.SortDescending;
+    }
+
+    internal SearchRequest BuildRequest()
     {
         var r = new SearchRequest
         {

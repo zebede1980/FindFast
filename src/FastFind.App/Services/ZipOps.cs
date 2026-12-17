@@ -1,3 +1,4 @@
+using FastFind.Core;
 using System.IO;
 using System.IO.Compression;
 
@@ -17,26 +18,20 @@ public static class ZipOps
         string baseName = paths.Count == 1 ? Path.GetFileNameWithoutExtension(paths[0].TrimEnd('\\')) : Path.GetFileName(folder.TrimEnd('\\'));
         if (string.IsNullOrWhiteSpace(baseName)) baseName = "Archive";
         string zipPath = Path.Combine(folder, FileOperations.UniqueName(folder, baseName, ".zip"));
-        string temp = zipPath + ".partial";
-        try
+        StagedFile.Write(zipPath, output =>
         {
-            using (var archive = ZipFile.Open(temp, ZipArchiveMode.Create))
+            using (var archive = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true))
             {
                 foreach (var path in paths)
                 {
                     ct.ThrowIfCancellationRequested();
                     if (Directory.Exists(path)) AddDirectory(archive, path, Path.GetFileName(path.TrimEnd('\\')), ct);
-                    else if (File.Exists(path)) archive.CreateEntryFromFile(path, Path.GetFileName(path), CompressionLevel.Optimal);
+                    else archive.CreateEntryFromFile(path, Path.GetFileName(path), CompressionLevel.Optimal);
                 }
             }
-            File.Move(temp, zipPath);
-            return zipPath;
-        }
-        catch
-        {
-            try { File.Delete(temp); } catch (Exception) { }
-            throw;
-        }
+            ct.ThrowIfCancellationRequested();
+        });
+        return zipPath;
     }
 
     private static void AddDirectory(ZipArchive archive, string directory, string entryPrefix, CancellationToken ct)
