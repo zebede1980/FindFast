@@ -1,0 +1,44 @@
+<Window x:Class="FastFind.App.Views.QuickLookWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="Quick Look" Width="960" Height="700"
+        MinWidth="580" MinHeight="380" WindowStartupLocation="CenterOwner" FontFamily="{DynamicResource UiFont}"
+        PreviewKeyDown="OnKey" UseLayoutRounding="True">
+    <DockPanel Margin="18,12">
+        <Grid DockPanel.Dock="Top" Margin="0,0,0,12">
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button Click="Previous" Content="←" ToolTip="Previous" MinWidth="38" Margin="4,0"/>
+                <Button Click="Next" Content="→" ToolTip="Next" MinWidth="38"/>
+                <Button Click="FullScreen" Content="⛶" ToolTip="Full screen (F11)" MinWidth="38" Margin="4,0,0,0"/>
+            </StackPanel>
+            <StackPanel Margin="0,0,144,0">
+                <TextBlock x:Name="Heading" FontWeight="SemiBold" FontSize="19" TextTrimming="CharacterEllipsis"/>
+                <TextBlock x:Name="Location" TextTrimming="CharacterEllipsis" Opacity="0.7"/>
+            </StackPanel>
+        </Grid>
+        <DockPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
+            <StackPanel x:Name="ZoomControls" Orientation="Horizontal" DockPanel.Dock="Right" Visibility="Collapsed">
+                <Button Content="−" Click="ZoomOut" MinWidth="34"/>
+                <Button Content="Fit" Click="Fit" Margin="5,0"/>
+                <Button Content="+" Click="ZoomIn" MinWidth="34"/>
+                <Button Content="Copy image" Click="CopyImage" Margin="8,0,0,0"/>
+            </StackPanel>
+            <Button x:Name="Play" DockPanel.Dock="Right" Click="TogglePlayback" Content="Play" Visibility="Collapsed"/>
+            <StackPanel>
+                <TextBlock x:Name="Details" TextTrimming="CharacterEllipsis"/>
+                <TextBlock x:Name="Hint" FontSize="12" Opacity="0.7" TextTrimming="CharacterEllipsis"/>
+            </StackPanel>
+        </DockPanel>
+        <Grid>
+            <ScrollViewer x:Name="CanvasHost" Visibility="Collapsed" HorizontalScrollBarVisibility="Auto"
+                          VerticalScrollBarVisibility="Auto" PreviewMouseWheel="Wheel" SizeChanged="Resized">
+                <Image x:Name="Picture" RenderOptions.BitmapScalingMode="HighQuality" HorizontalAlignment="Center"
+                       VerticalAlignment="Center" MouseLeftButtonDown="PanStart" MouseMove="Pan" MouseLeftButtonUp="PanEnd"/>
+            </ScrollViewer>
+            <TextBox x:Name="Text" Visibility="Collapsed" IsReadOnly="True" FontFamily="Cascadia Mono, Consolas"
+                     FontSize="14" Padding="12" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"/>
+            <DataGrid x:Name="Table" Visibility="Collapsed" IsReadOnly="True" HeadersVisibility="Column"
+                      MaxColumnWidth="500" GridLinesVisibility="Horizontal" CanUserAddRows="False" />
+            <MediaElement x:Name="Media" LoadedBehavior="Manual" UnloadedBehavior="Close" Visibility="Collapsed"/>
+            <TextBlock x:Name="Notice" HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="500"/>
+        </Grid>
+    </DockPanel>
+</Window>

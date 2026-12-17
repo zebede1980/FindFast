@@ -264,6 +264,58 @@ public partial class FilePaneView : UserControl
 
     private void OnAddressBoxLostFocus(object sender, KeyboardFocusChangedEventArgs e) => EndAddressEdit(commit: false);
 
+    private async void OnSiblings(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string path } button) return;
+        var menu = new ContextMenu { PlacementTarget = button, Placement = PlacementMode.Bottom };
+        menu.Items.Add(new MenuItem { Header = "Loading folders…", IsEnabled = false });
+        menu.IsOpen = true;
+        try
+        {
+            var parent = PathUtil.Parent(path);
+            var folders = await Task.Run(() => (parent == null
+                ? DriveInfo.GetDrives().Select(d => d.Name)
+                : Directory.EnumerateDirectories(parent)).Order(StringComparer.OrdinalIgnoreCase).ToArray());
+            if (!menu.IsOpen) return;
+            menu.Items.Clear();
+            foreach (var folder in folders)
+            {
+                var entry = Item(PathUtil.LeafName(folder).Replace("_", "__"), () => GoTo(folder));
+                entry.IsChecked = folder.Equals(path, StringComparison.OrdinalIgnoreCase);
+                menu.Items.Add(entry);
+            }
+            if (folders.Length == 0) menu.Items.Add(new MenuItem { Header = "No folders", IsEnabled = false });
+        }
+        catch (Exception ex) { menu.Items.Clear(); menu.Items.Add(new MenuItem { Header = ex.Message, IsEnabled = false }); }
+    }
+
+    internal void SetThumbnailSize(int size)
+    {
+        if (Vm is not { } tab) return;
+        tab.ThumbnailPixels = size;
+        tab.ShowTiles = true;
+        App.Settings.ThumbnailPixels = tab.ThumbnailPixels;
+    }
+
+    private void OnTileWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (Keyboard.Modifiers != ModifierKeys.Control || Vm == null) return;
+        SetThumbnailSize(Vm.ThumbnailPixels + Math.Sign(e.Delta) * 16);
+        e.Handled = true;
+    }
+
+    private void OnTileSizes(object sender, RoutedEventArgs e)
+    {
+        var menu = new ContextMenu { PlacementTarget = (Button)sender, Placement = PlacementMode.Bottom };
+        foreach (int px in new[] { 72, 112, 160, 224 })
+        {
+            var option = Item($"{px} px", () => SetThumbnailSize(px));
+            option.IsChecked = Vm?.ThumbnailPixels == px;
+            menu.Items.Add(option);
+        }
+        menu.IsOpen = true;
+    }
+
     private void OnCrumbClick(object sender, RoutedEventArgs e)
     {
         if (sender is FrameworkElement { Tag: string path })
@@ -703,6 +755,7 @@ public partial class FilePaneView : UserControl
         }
         switch (key)
         {
+            case Key.Space when mods == ModifierKeys.None: QuickLook(); return true;
             case Key.Enter when shift: if (FirstSelected() is { } across) OpenInOtherPane(across); return true;
             case Key.Enter: OpenSelected(newTab: false); return true;
             case Key.Back: _focusGridOnResults = true; vm.GoUp(); return true;
@@ -954,6 +1007,14 @@ public partial class FilePaneView : UserControl
     public void DropOnFolder(DragEventArgs e, string folder) => ExecuteDrop(PlanDrop(e, folder));
 
     // ---- opening ----
+
+    internal void QuickLook()
+    {
+        if (FirstSelected() is not { } row || Vm is not { } tab || Main is not { } owner) return;
+        var look = new QuickLookWindow(tab, row) { Owner = owner };
+        look.ShowDialog();
+        FocusGrid();
+    }
 
     private void OpenSelected(bool newTab)
     {
@@ -1338,6 +1399,28 @@ public partial class FilePaneView : UserControl
         var items = RowMenu.Items;
 
         items.Add(Item("_Open", () => OpenSelected(false), "Enter", bold: true));
+        if (single) items.Add(Item("Quick Look", QuickLook, "Space"));
+        if (Main is { } owner)
+        {
+            var paths = rows.Select(r => r.FullPath).ToArray();
+            var collect = new MenuItem { Header = "Add to collection" };
+            collect.Items.Add(Item("New collection…", () => owner.EditCollection(paths: paths)));
+            foreach (var collection in App.Settings.Collections)
+                collect.Items.Add(Item(collection.Name.Replace("_", "__"), () =>
+                {
+                    collection.Add(paths);
+                    owner.SaveCollections();
+                    vm.SetTransientStatus($"Saved to {collection.Name} · {collection.Paths.Count:N0} items");
+                }));
+            items.Add(collect);
+            if (rows.All(r => !r.IsDirectory))
+                items.Add(Item("Calculate SHA-256", () => AnalysisWindow.HashFiles(owner, paths)));
+            if (single && first.IsDirectory)
+            {
+                items.Add(Item("File integrity…", () => AnalysisWindow.VerifyFolder(owner, first.FullPath)));
+                items.Add(Item("What changed?", () => AnalysisWindow.Changes(owner, first.FullPath)));
+            }
+        }
         if (single && first.IsDirectory)
         {
             items.Add(Item("Open in new _tab", () => pane?.AddTab(first.FullPath), "Ctrl+Enter"));
@@ -1467,7 +1550,7 @@ public partial class FilePaneView : UserControl
     /// <summary>Starting more programs than this in one go asks first: a slip with a large selection would bury the desktop in windows.</summary>
     private const int LaunchesWithoutAsking = 10;
 
-    private void RunCustomAction(CustomAction action, IReadOnlyList<CustomActions.Target> targets)
+    internal void RunCustomAction(CustomAction action, IReadOnlyList<CustomActions.Target> targets)
     {
         var vm = Vm;
         var launches = CustomActions.Plan(action, targets, out string? error);

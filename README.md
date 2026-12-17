@@ -81,6 +81,23 @@ the empty space stands in for the column headings. Each tab remembers which view
 
 ### Search and analysis tools
 
+* **Command palette** (Ctrl+Shift+P) finds commands, custom actions for selected items, open tabs, saved searches,
+  places and collections. Arrow keys select a match and Enter runs it. Ctrl+P still jumps to folders.
+* **Quick Look** (Space in the file list or thumbnails) previews the selection. Use left/right to browse, F11 for full
+  screen and Space or Esc to close. Zoom images with the wheel and drag to pan. Copy image copies the preview
+  (up to 4096 pixels on the long side). Audio and video use Windows playback support. Other documents including PDFs
+  use shell thumbnails where available. Text previews stop at 256 Ki characters. Tables, folders and ZIP listings
+  show up to 500 rows. ZIP entries are listed without extraction. Online-only files and links are skipped.
+* Click a breadcrumb arrow to list sibling folders. In thumbnail view, choose a size beside the view button or
+  use Ctrl+mouse wheel (64–256 px). Sizes are remembered per tab and the last choice is the default for new tabs.
+* **File integrity** creates a .ffhash manifest for a folder or compares the folder against one. Keep a trusted
+  copy of the manifest separately. Relative paths let you verify a backup at a different location. The report
+  shows verified, modified, added and missing files. Links and online-only entries are excluded. Right-click
+  one or more files and choose **Calculate SHA-256** to copy hashes without creating a manifest.
+* **Collections** are named lists of paths. Right-click items from different tabs to add them. Open the collection
+  in the sidebar to locate items, copy files or paths, create a ZIP, run matching custom actions or export the list.
+  Removing references leaves files on disk. Moved or disconnected items may appear as unavailable.
+
 * Middle-click a folder in the list or thumbnail grid to open it in a new tab. **Ctrl+Shift+T** restores the last
   closed tab in the active pane, including filters and sort order.
 * **Smart folders** in the sidebar saves a named copy of the current tab. Open a saved search to rerun it in a
@@ -90,13 +107,20 @@ the empty space stands in for the column headings. Each tab remembers which view
   Links and online-only items are skipped. Double-click a row to locate the item. Comparison is read-only.
 * **File activity** watches the current folder and subfolders while open. Filter by action or path, pause or clear.
   Only the latest 2,000 displayed events are kept. Notifications can repeat or be lost under load. Pausing stops recording.
+  **Folder heatmap** ranks folders by notification count, with creation, modification, deletion and rename counts.
+  The time selector uses the events still in memory, and the text filter applies to both views.
 * **Search inside files** searches the active tab's scope and filters as captured when the window opened. Enter
   literal text and press Enter. The first matching line per file is highlighted. Supports common text, code, CSV,
   JSON and XML extensions with UTF-8 or BOM-marked Unicode. Skips links and online-only files. Double-click to locate.
-* **Disk history** is beside Refresh in the disk usage map (Ctrl+U). Opening history saves the first measurement
-  used that day for this root. Refresh the map and reopen history to compare. The latest 30 recorded days of
-  folder paths, sizes and counts are stored locally in %LOCALAPPDATA%\FastFind\History. No background schedule.
-  Totals include descendants. Moves appear as removals and additions, and inaccessible folders can affect comparisons.
+* **Disk history** is beside Refresh in the disk usage map (Ctrl+U). Opening it saves the first folder measurement
+  of the day. **What changed?** in the sidebar also records file paths, sizes and modification dates, without contents.
+  Choose two recorded dates or compare a day with Current. The disk map uses its displayed measurement. Refresh the map
+  to measure again. File changes use metadata, so edits preserving size and date can be missed. A unique size and date
+  match between removed and added files is labelled a possible move. Access changes can look like removals.
+* **Record daily** opts the selected location into automatic folder and file snapshots while FastFind is running,
+  including in the tray. It checks after startup and every ten minutes, with one baseline per day. Select 7–365
+  recorded days of retention and press Compare. Snapshots are compressed under %LOCALAPPDATA%\FastFind\History.
+  Uncheck Record daily or use Stop daily history in the palette to stop tracking without deleting existing snapshots.
 * **Undo rename** in the sidebar checks identity and timestamps before reversing the latest tracked single rename.
   Up to 50 renames are remembered for the session. Bulk changes and shell transfers are excluded.
 
@@ -167,7 +191,10 @@ the empty space stands in for the column headings. Each tab remembers which view
   extensions, size range, modified date, hide hidden/system.
 * **Match highlighting**, a **column chooser** (right-click a column header) with a remembered layout, and **export**
   of any list or selection to CSV, text or Everything's `.efu` format (Ctrl+S).
-* **Network shares on a schedule**: add UNC paths in Settings; they are scanned, cached and rescanned every N hours.
+* **Network shares on a schedule** — add UNC paths in Settings. Previous results stay searchable during a rescan.
+  A failed or incomplete scan retains the last successful index, flags stale results and schedules a retry after
+  two minutes. Use Settings to check the detail or rebuild a selected share immediately. A configured offline share
+  can use a cached index up to 30 days old. Update the installed index service to enable this behaviour.
 * **Tray icon and global hotkey**: closing the window keeps FastFind in the notification area; **Ctrl+Alt+F**
   (configurable) brings up search-everywhere from any program. Ctrl+Q exits.
 

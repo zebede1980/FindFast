@@ -28,7 +28,7 @@
                             </ControlTemplate>
                         </TextBox.Template>
                     </TextBox>
-                    <TextBlock Grid.Column="1" Text="Jump to a folder: type part of its name or path" FontSize="14" IsHitTestVisible="False" VerticalAlignment="Center"
+                    <TextBlock x:Name="Placeholder" Grid.Column="1" Text="Jump to a folder: type part of its name or path" FontSize="14" IsHitTestVisible="False" VerticalAlignment="Center"
                                Margin="2,0,0,0" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
                                Visibility="{Binding Text.IsEmpty, ElementName=Box, Converter={StaticResource BoolToVisibility}}" />
                 </Grid>

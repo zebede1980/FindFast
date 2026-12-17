@@ -135,7 +135,7 @@ public sealed class PaneViewModel : ObservableObject
     public void Restore(IReadOnlyList<TabState> tabs, int selected, string fallbackLocation)
     {
         // Added directly (not via AddTab) so the saved order is kept and only the selected tab loads its folder.
-        foreach (var t in tabs) Tabs.Add(new FileTabViewModel(_index, t.Location, t.Query, t.Recursive) { IsLocked = t.Locked, ShowTiles = t.Tiles });
+        foreach (var t in tabs) Tabs.Add(new FileTabViewModel(_index, t.Location, t.Query, t.Recursive) { IsLocked = t.Locked, ShowTiles = t.Tiles, ThumbnailPixels = t.ThumbnailPixels });
         if (Tabs.Count == 0) Tabs.Add(new FileTabViewModel(_index, fallbackLocation));
         SelectedTab = Tabs[Math.Clamp(selected, 0, Tabs.Count - 1)];
     }

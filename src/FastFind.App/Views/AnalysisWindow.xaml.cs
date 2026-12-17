@@ -34,11 +34,16 @@ public partial class AnalysisWindow : Window
                 ComparisonRow c => c.Path,
                 TextHit h => h.Path,
                 ActivityRow a => a.Path,
+                FileChange c => c.Path,
+                FolderHeat h => h.Path,
+                Digest d when d.Status != "Missing" => d.Path,
+                Collected c => c.Path,
                 _ => null
             };
             if (path != null && owner is MainWindow main)
             {
-                main.ViewModel.Open(Path.GetDirectoryName(path)!, true, Path.GetFileName(path));
+                if (row.Item is FolderHeat) main.ViewModel.Open(path, true);
+                else main.ViewModel.Open(Path.GetDirectoryName(path)!, true, Path.GetFileName(path));
                 WindowState = WindowState.Minimized;
                 main.Activate();
             }
@@ -56,14 +61,14 @@ public partial class AnalysisWindow : Window
         return box;
     }
 
-    private async Task Execute(Func<CancellationToken, Task> work)
+    private async Task Execute(Func<CancellationToken, Task> work, bool clear = true)
     {
         if (_job != null) return;
         using var job = _job = new CancellationTokenSource();
         foreach (UIElement child in Options.Children) child.IsEnabled = false;
         Stop.IsEnabled = Busy.IsIndeterminate = true;
         Busy.Visibility = Visibility.Visible;
-        Grid.ItemsSource = null;
+        if (clear) Grid.ItemsSource = null;
         Summary.Text = "Working…";
         try { await work(job.Token); }
         catch (OperationCanceledException) { Summary.Text = "Cancelled"; }
@@ -177,35 +182,93 @@ public partial class AnalysisWindow : Window
     }
 
     public static void History(UsageWindow owner, SizeTree tree, DateTime measured)
+        => HistoryView(owner, tree.RootPath, tree, measured, false);
+
+    public static void Changes(MainWindow owner, string root)
+        => HistoryView(owner, root, null, DateTime.Now, true);
+
+    private static void HistoryView(Window owner, string root, SizeTree? tree, DateTime measured, bool showFiles)
     {
-        var history = new DiskHistory(Path.Combine(Logger.Directory, "History"), tree);
-        var w = new AnalysisWindow(owner, "Disk history", $"{tree.RootPath}\nCompare this measurement with the first saved totals of a day. Parent totals include their subfolders.");
-        w.Run.Content = "Compare";
-        var days = new ComboBox { Width = 170, Margin = new Thickness(0,0,12,0) };
+        var w = new AnalysisWindow(owner, "Disk history", $"{root}\nCompare with a daily baseline. File history stores paths, sizes and dates. Missing access can look like removals.");
+        var days = new ComboBox { Width = 150, Margin = new Thickness(0,0,12,0) };
         w.Options.Children.Insert(0, days);
-        w.Column("Folder", "Path");
-        w.Column("Change", "State", 125);
-        w.Column("Before (bytes)", "Before", 135, "N0");
-        w.Column("Now (bytes)", "Now", 135, "N0");
-        w.Column("Delta (bytes)", "Delta", 145, "+#,0;-#,0;0");
-        w.Column("Δ files", "FileChange", 85, "+#,0;-#,0;0");
-        string[] files = [];
+        var until = new ComboBox { Width = 140, Margin = new Thickness(8,0,12,0), ToolTip = "Compare to" };
+        w.Options.Children.Insert(1, new TextBlock { Text = "→", VerticalAlignment = VerticalAlignment.Center });
+        w.Options.Children.Insert(2, until);
+        var files = w.Choice("What changed?", showFiles);
+        var locations = App.Settings.HistoryLocations;
+        bool Same(HistoryLocation l) => l.Root.Equals(root, StringComparison.OrdinalIgnoreCase);
+        var tracked = locations.FirstOrDefault(Same);
+        var daily = w.Choice("Record daily", tracked != null);
+        var keep = new ComboBox { ItemsSource = new[] { 7, 30, 90, 180, 365 }, SelectedItem = tracked?.Days ?? 30,
+            Width = 90, ToolTip = "Days of history to keep" };
+        w.Options.Children.Add(keep);
+        w.Options.Children.Add(new TextBlock { Text = "  days", VerticalAlignment = VerticalAlignment.Center });
+        string? baseline = null;
+        w.Run.Content = "Compare";
         void Start() => _ = w.Execute(async ct =>
         {
-            if (files.Length == 0)
+            bool detail = files.IsChecked == true, automatic = daily.IsChecked == true;
+            int retention = (int)keep.SelectedItem;
+            var current = tree ?? await Task.Run(() => HistoryTracking.Measure(App.Index, root, ct), ct);
+            var date = tree == null ? DateTime.Now : measured;
+            if (automatic && current.RootIdentity.Length == 0) throw new IOException("Cannot verify this folder for daily tracking.");
+            if (tracked != null && tracked.Identity != current.RootIdentity && automatic)
+                throw new IOException("This location was replaced. Disable daily tracking first.");
+            var history = new DiskHistory(DiskHistory.Storage, current);
+            var paths = await Task.Run(() =>
             {
-                files = await Task.Run(() => history.Record(measured, ct), ct);
-                days.ItemsSource = files.Select(Path.GetFileNameWithoutExtension).ToArray();
-                days.SelectedIndex = files.Length > 1 ? 1 : 0;
+                var folders = history.Record(date, ct, retention);
+                var individual = detail || automatic ? history.RecordFiles(date, ct, retention) : [];
+                return detail ? individual : folders;
+            }, ct);
+            if (automatic || tracked != null)
+            {
+                locations.RemoveAll(Same);
+                tracked = automatic ? new(root, current.RootIdentity, retention) : null;
+                if (tracked != null) locations.Add(tracked);
+                App.Settings.Save();
             }
-            string file = files[days.SelectedIndex];
-            var changes = await Task.Run(() => history.Compare(file, ct), ct);
-            w.Grid.ItemsSource = changes;
-            w.Summary.Text = $"{changes.Count:N0} changed folders since {Path.GetFileNameWithoutExtension(file)} · Baseline saved for {measured:d} · Up to 30 days retained for this folder";
+            var dates = paths.Select(Path.GetFileNameWithoutExtension).ToArray();
+            baseline = days.SelectedItem as string ?? baseline;
+            days.ItemsSource = dates;
+            days.SelectedIndex = baseline != null && dates.Contains(baseline) ? Array.IndexOf(dates, baseline) : Math.Min(1, paths.Length - 1);
+            string file = paths[days.SelectedIndex];
+            string? endpoint = until.SelectedItem as string;
+            until.ItemsSource = new[] { "Current" }.Concat(dates).ToArray();
+            int endpointIndex = Array.IndexOf(dates, endpoint);
+            until.SelectedIndex = endpointIndex + 1;
+            string? end = endpointIndex < 0 ? null : paths[endpointIndex];
+            w.Grid.Columns.Clear();
+            w.Column(detail ? "File" : "Folder", "Path");
+            w.Column("Change", "State", 130);
+            w.Column("Before (bytes)", "Before", 125, "N0");
+            w.Column("Now (bytes)", "Now", 125, "N0");
+            w.Column("Delta (bytes)", "Delta", 130, "+#,0;-#,0;0");
+            string summary;
+            if (detail)
+            {
+                w.Column("Previous path", "Previous");
+                var changes = await Task.Run(() => history.Changes(file, ct, end), ct);
+                w.Grid.ItemsSource = changes;
+                summary = string.Join(" · ", changes.GroupBy(c => c.State).Select(g => $"{g.Key} {g.Count():N0}"));
+                summary += $" · Net {changes.Sum(c => c.Delta):+#,0;-#,0;0} bytes · Possible moves match size and date only";
+            }
+            else
+            {
+                w.Column("Δ files", "FileChange", 85, "+#,0;-#,0;0");
+                var changes = await Task.Run(() => history.Compare(file, ct, end), ct);
+                w.Grid.ItemsSource = changes;
+                summary = $"{changes.Count:N0} changed folders · Parent totals include descendants";
+            }
+            w.Summary.Text = $"{days.SelectedItem} → {until.SelectedItem} · {summary}\n" +
+                (automatic ? "Daily recording enabled while FastFind runs" : "Manual recording") + " · Press Compare to apply settings";
         });
+        files.Click += (_, _) => Start();
+        daily.Click += (_, _) => Start();
         w.Loaded += (_, _) => Start();
         w.Run.Click += (_, _) => Start();
-        w.ShowDialog();
+        if (tree == null) w.Show(); else w.ShowDialog();
     }
 
     public static void Activity(MainWindow owner, string root)
@@ -226,9 +289,48 @@ public partial class AnalysisWindow : Window
         filter.TextChanged += (_, _) => CollectionViewSource.GetDefaultView(rows).Filter = item =>
             item is ActivityRow r && (r.Path.Contains(filter.Text, StringComparison.OrdinalIgnoreCase) ||
             r.Action.Contains(filter.Text, StringComparison.OrdinalIgnoreCase));
+        var heat = w.Choice("Folder heatmap");
+        var period = new ComboBox { ItemsSource = new[] { "All recent events", "Last minute", "Last 5 minutes", "Last 15 minutes" },
+            SelectedIndex = 0, Width = 170, Visibility = Visibility.Collapsed };
+        w.Options.Children.Add(period);
+        void RefreshHeat()
+        {
+            if (heat.IsChecked == true)
+            {
+                var from = period.SelectedIndex switch
+                {
+                    1 => DateTime.Now.AddMinutes(-1), 2 => DateTime.Now.AddMinutes(-5),
+                    3 => DateTime.Now.AddMinutes(-15), _ => DateTime.MinValue
+                };
+                w.Grid.ItemsSource = FolderHeat.Summarize(CollectionViewSource.GetDefaultView(rows).Cast<ActivityRow>().Where(r => r.Time >= from));
+            }
+        }
+        period.SelectionChanged += (_, _) => RefreshHeat();
+        filter.TextChanged += (_, _) => RefreshHeat();
+        var original = w.Grid.Columns.ToArray();
+        heat.Click += (_, _) =>
+        {
+            period.Visibility = heat.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+            w.Grid.ItemsSource = null;
+            w.Grid.Columns.Clear();
+            if (heat.IsChecked == true)
+            {
+                w.Column("Folder", "Path");
+                w.Grid.Columns.Add(new DataGridTemplateColumn { Header = "Activity", Width = 150,
+                    CellTemplate = (DataTemplate)w.Resources["Heat"], SortMemberPath = "Total" });
+                foreach (string name in new[] { "Total", "Created", "Changed", "Renamed", "Deleted" }) w.Column(name, name, 88);
+                RefreshHeat();
+            }
+            else
+            {
+                foreach (var column in original) w.Grid.Columns.Add(column);
+                w.Grid.ItemsSource = rows;
+            }
+        };
         var watcher = new ActivityMonitor();
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
         w.Closed += (_, _) => { timer.Stop(); watcher.Dispose(); };
+        int idleTicks = 0;
         timer.Tick += (_, _) =>
         {
             if (!watcher.Running) return;
@@ -239,7 +341,8 @@ public partial class AnalysisWindow : Window
                 if (rows.Count >= ActivityMonitor.Capacity) rows.RemoveAt(0);
                 rows.Add(row);
             }
-            if (count > 0 && w.Grid.Items.Count > 0) w.Grid.ScrollIntoView(w.Grid.Items[w.Grid.Items.Count - 1]);
+            if (heat.IsChecked == true && (count > 0 || period.SelectedIndex > 0 && ++idleTicks % 4 == 0)) RefreshHeat();
+            else if (count > 0 && w.Grid.Items.Count > 0) w.Grid.ScrollIntoView(w.Grid.Items[w.Grid.Items.Count - 1]);
             w.Summary.Text = $"Live · {rows.Count:N0} recent events · {watcher.Dropped:N0} dropped   {watcher.Error}";
         };
         void Toggle()
@@ -254,7 +357,7 @@ public partial class AnalysisWindow : Window
             catch (Exception ex) { w.Summary.Text = ex.Message; w.Run.Content = "Retry"; }
         }
         w.Run.Click += (_, _) => Toggle();
-        w.Stop.Click += (_, _) => { rows.Clear(); watcher.Clear(); };
+        w.Stop.Click += (_, _) => { rows.Clear(); watcher.Clear(); RefreshHeat(); };
         w.Loaded += (_, _) => { timer.Start(); Toggle(); };
         w.Show();
     }

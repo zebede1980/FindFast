@@ -7,6 +7,9 @@ namespace FastFind.App.Services;
 
 public sealed class Settings
 {
+    public List<HistoryLocation> HistoryLocations { get; set; } = new();
+    public List<FileCollection> Collections { get; set; } = new();
+    public int ThumbnailPixels { get; set; } = 112;
     public List<SmartFolder> SmartFolders { get; set; } = new();
     public string Theme { get; set; } = "System";
     public bool IncludeRemovable { get; set; }
@@ -163,6 +166,7 @@ public sealed class TabState
     public bool Locked { get; set; }
     /// <summary>Shown as thumbnails rather than the detailed list.</summary>
     public bool Tiles { get; set; }
+    public int ThumbnailPixels { get; set; } = 112;
 }
 
 /// <summary>A right-click entry the user made: a program to start with the selected items. See <see cref="CustomActions"/>.</summary>

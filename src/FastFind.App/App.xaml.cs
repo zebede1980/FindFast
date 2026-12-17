@@ -12,6 +12,7 @@ namespace FastFind.App;
 
 public partial class App : Application
 {
+    private HistoryTracking? _history;
     public static Settings Settings { get; private set; } = new();
 
     /// <summary>The file index, wherever it lives (the elevated index service, or this process).</summary>
@@ -85,6 +86,7 @@ public partial class App : Application
         var window = new MainWindow();
         MainWindow = window;
         window.Show();
+        _history = new HistoryTracking();
         Dispatcher.BeginInvoke(() => OfferRenameRecovery(window));
         if (openPath != null) window.ViewModel.OpenPath(openPath, newTab: true);
 
@@ -287,6 +289,7 @@ public partial class App : Application
     {
         // Settings first: when Windows is restarting, it may end the process while the index is still shutting down.
         Settings.Save();
+        _history?.Dispose();
         _runtimeGuard?.Dispose();
         try { Index?.Dispose(); } catch (Exception ex) { Logger.Warn(ex.Message); }
         base.OnExit(e);

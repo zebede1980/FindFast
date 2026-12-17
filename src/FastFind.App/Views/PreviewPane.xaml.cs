@@ -15,7 +15,7 @@ public partial class PreviewPane : UserControl
     private const int MaxTextBytes = 64 * 1024;
     private const int MaxTextLines = 400;
 
-    private static readonly HashSet<string> TextExtensions = new(StringComparer.OrdinalIgnoreCase)
+    internal static readonly HashSet<string> TextExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
         "txt", "log", "md", "json", "xml", "yaml", "yml", "csv", "tsv", "ini", "cfg", "conf", "config", "toml", "env", "editorconfig", "gitignore", "gitattributes",
         "cs", "csproj", "sln", "slnx", "props", "targets", "xaml", "js", "ts", "tsx", "jsx", "py", "java", "cpp", "c", "h", "hpp", "go", "rs", "rb", "php",

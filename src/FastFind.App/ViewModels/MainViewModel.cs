@@ -11,7 +11,7 @@ using FastFind.Core.Search;
 
 namespace FastFind.App.ViewModels;
 
-public enum SidebarKind { Search, Folder, Favourite, PinAction, SaveSearch, Smart, UndoRename, Compare, Activity, Contents, Drive, Network, Shell }
+public enum SidebarKind { Search, Folder, Favourite, PinAction, SaveSearch, Smart, Collection, NewCollection, Changes, Integrity, Commands, UndoRename, Compare, Activity, Contents, Drive, Network, Shell }
 
 /// <summary>One entry in the sidebar: a place to go.</summary>
 public sealed class SidebarItem
@@ -20,6 +20,7 @@ public sealed class SidebarItem
     public required string Title { get; init; }
     /// <summary>Folder to navigate to; "" for the search-everywhere view; a shell: target for <see cref="SidebarKind.Shell"/>.</summary>
     public required string Path { get; init; }
+    public FileCollection? Collection { get; init; }
     public SmartFolder? Saved { get; init; }
     public string Detail { get; init; } = "";
     public SidebarKind Kind { get; init; }
@@ -381,8 +382,17 @@ public sealed class MainViewModel : ObservableObject
             }).ToList();
             smart.Add(new() { Title = "Save current search", Path = "", Kind = SidebarKind.SaveSearch, Glyph = "\uE710" });
             SetGroup("Smart folders", smart);
+            var collections = App.Settings.Collections.Select(c => new SidebarItem
+            {
+                Title = c.Name, Path = "", Kind = SidebarKind.Collection, Collection = c, Glyph = "\uE8B3", Detail = $"{c.Paths.Count:N0} items"
+            }).ToList();
+            collections.Add(new() { Title = "New collection", Path = "", Kind = SidebarKind.NewCollection, Glyph = "\uE710" });
+            SetGroup("Collections", collections);
             SetGroup("Tools", new()
             {
+                new() { Title = "Command palette", Path = "", Kind = SidebarKind.Commands, Glyph = "\uE756", Detail = "Ctrl+Shift+P" },
+                new() { Title = "What changed?", Path = "", Kind = SidebarKind.Changes, Glyph = "\uE81C", Detail = "File changes and daily history" },
+                new() { Title = "File integrity", Path = "", Kind = SidebarKind.Integrity, Glyph = "\uE73E", Detail = "Create or verify SHA-256 manifests" },
                 new() { Title = "Undo rename", Path = "", Kind = SidebarKind.UndoRename, Glyph = "\uE7A7" },
                 new() { Title = "Compare panes", Path = "", Kind = SidebarKind.Compare, Glyph = "\uE8AB", Detail = "Compare folders (Ctrl+Shift+F7)" },
                 new() { Title = "File activity", Path = "", Kind = SidebarKind.Activity, Glyph = "\uE9D9", Detail = "Watch this folder and its subfolders" },
@@ -405,13 +415,13 @@ public sealed class MainViewModel : ObservableObject
         {
             group = new SidebarGroup { Title = title };
             // Keep the fixed order regardless of which group appears first.
-            string[] order = { "Places", "Pinned", "Smart folders", "Tools", "Drives", "Windows" };
+            string[] order = { "Places", "Pinned", "Smart folders", "Collections", "Tools", "Drives", "Windows" };
             int at = Sidebar.Count(g => Array.IndexOf(order, g.Title) < Array.IndexOf(order, title));
             Sidebar.Insert(at, group);
         }
         // Leave the list alone when nothing changed so hover and scroll state are not disturbed every refresh.
         if (group.Items.Count == items.Count && group.Items.Zip(items).All(p => p.First.Title == p.Second.Title && p.First.Path == p.Second.Path
-                && p.First.Saved == p.Second.Saved && p.First.Detail == p.Second.Detail && Math.Abs(p.First.UsedFraction - p.Second.UsedFraction) < 0.001)) return;
+                && p.First.Collection == p.Second.Collection && p.First.Saved == p.Second.Saved && p.First.Detail == p.Second.Detail && Math.Abs(p.First.UsedFraction - p.Second.UsedFraction) < 0.001)) return;
         group.Items.Clear();
         foreach (var i in items) group.Items.Add(i);
     }
@@ -484,7 +494,8 @@ public sealed class MainViewModel : ObservableObject
         {
             var ready = vols.Where(v => v.Status == VolumeStatus.Ready).ToList();
             bool allMft = ready.Count > 0 && ready.Where(v => !v.IsNetwork).All(v => v.Mode == IndexMode.Mft);
-            IndexStatus = $"{total:N0} items indexed";
+            int stale = ready.Count(v => v.IsNetwork && v.Error != null);
+            IndexStatus = $"{total:N0} items indexed" + (stale > 0 ? $" · {stale} stale network locations" : "");
             IndexDetail = $"{ready.Count} volume{(ready.Count == 1 ? "" : "s")} · {(allMft ? "NTFS journal" : "folder watcher")} live updates"
                           + (Index.IsRemote ? " · index service" : "")
                           + (failed.Count > 0 ? $" · {failed.Count} failed" : "");

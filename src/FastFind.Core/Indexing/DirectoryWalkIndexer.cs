@@ -11,7 +11,7 @@ public static class DirectoryWalkIndexer
 {
     private readonly record struct RawEntry(string Directory, string Name, FileAttributes Attributes, long Size, long Modified, long Created);
 
-    public static VolumeIndex Build(string root, IProgress<IndexProgress>? progress = null, CancellationToken ct = default)
+    public static VolumeIndex Build(string root, IProgress<IndexProgress>? progress = null, CancellationToken ct = default, bool requireComplete = false)
     {
         root = root.TrimEnd('\\') + "\\";
         var index = VolumeIndex.CreateEmpty(root, IndexMode.DirectoryWalk, 1 << 16);
@@ -19,7 +19,7 @@ public static class DirectoryWalkIndexer
 
         // Top level first (sequential), then each top-level directory in parallel.
         var topLevel = new List<RawEntry>();
-        EnumerateDirectory(root, recurse: false, topLevel, ct);
+        EnumerateDirectory(root, recurse: false, topLevel, ct, requireComplete);
 
         var dirIndexByPath = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase) { [Norm(root)] = index.RootIndex };
         var subTrees = new List<string>();
@@ -36,7 +36,7 @@ public static class DirectoryWalkIndexer
         Parallel.ForEach(subTrees, options, dir =>
         {
             var list = new List<RawEntry>(4096);
-            EnumerateDirectory(dir, recurse: true, list, ct);
+            EnumerateDirectory(dir, recurse: true, list, ct, requireComplete);
             buckets.Enqueue(list);
             long done = Interlocked.Add(ref processed, list.Count);
             progress?.Report(new IndexProgress(root, "Scanning folders", done, 0));
@@ -80,12 +80,12 @@ public static class DirectoryWalkIndexer
     /// <summary>Dictionary key form without a trailing backslash, so "C:\" and "C:" agree.</summary>
     private static string Norm(string path) => path.Length > 1 && path[^1] == '\\' ? path.TrimEnd('\\') : path;
 
-    private static void EnumerateDirectory(string directory, bool recurse, List<RawEntry> output, CancellationToken ct)
+    private static void EnumerateDirectory(string directory, bool recurse, List<RawEntry> output, CancellationToken ct, bool requireComplete = false)
     {
         var options = new EnumerationOptions
         {
             RecurseSubdirectories = recurse,
-            IgnoreInaccessible = true,
+            IgnoreInaccessible = !requireComplete,
             AttributesToSkip = 0,
             ReturnSpecialDirectories = false,
             MaxRecursionDepth = 256,
@@ -105,7 +105,7 @@ public static class DirectoryWalkIndexer
             }
         }
         catch (OperationCanceledException) { throw; }
-        catch (Exception) { /* directory vanished or inaccessible mid-scan */ }
+        catch (Exception) when (!requireComplete) { /* directory vanished or inaccessible mid-scan */ }
     }
 
     [ThreadStatic] private static string? _lastDirectory;

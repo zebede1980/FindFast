@@ -97,7 +97,7 @@ public sealed class VirtualizingTilePanel : VirtualizingPanel, IScrollInfo
         _viewport = new Size(double.IsInfinity(availableSize.Width) ? _layout.Columns * _layout.TileWidth : availableSize.Width,
             double.IsInfinity(availableSize.Height) ? _layout.ExtentHeight : availableSize.Height);
         // When the pane is resized the columns change; keep the tile that was at the top in view.
-        if (previous.Columns != _layout.Columns && previous.Count > 0 && _offset > 0)
+        if ((previous.Columns != _layout.Columns || previous.TileHeight != _layout.TileHeight) && previous.Count > 0 && _offset > 0)
             _offset = _layout.RowOf((int)(_offset / previous.TileHeight) * previous.Columns) * _layout.TileHeight;
         _offset = Math.Max(0, Math.Min(_offset, _layout.ExtentHeight - _viewport.Height));
         ScrollOwner?.InvalidateScrollInfo();

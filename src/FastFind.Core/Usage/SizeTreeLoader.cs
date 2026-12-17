@@ -54,10 +54,10 @@ public static class SizeTreeLoader
     /// works anywhere. Folders that cannot be opened are skipped; junctions and other links are listed but not followed,
     /// so nothing is counted twice.
     /// </summary>
-    public static SizeTree FromDisk(string folder, IProgress<SizeTreeProgress>? progress = null, CancellationToken ct = default)
+    public static SizeTree FromDisk(string folder, IProgress<SizeTreeProgress>? progress = null, CancellationToken ct = default, bool requireComplete = false)
     {
         var builder = new SizeTree.Builder(folder).RememberRoot();
-        var options = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = 0, RecurseSubdirectories = false, ReturnSpecialDirectories = false };
+        var options = new EnumerationOptions { IgnoreInaccessible = !requireComplete, AttributesToSkip = 0, RecurseSubdirectories = false, ReturnSpecialDirectories = false };
         var pending = new Stack<(string Path, int Node)>();
         pending.Push((folder, SizeTree.Root));
         int reported = 0;
@@ -84,6 +84,7 @@ public static class SizeTreeLoader
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
             {
+                if (requireComplete) throw;
                 // Vanished or locked while we were looking: leave it empty and carry on.
             }
             if (builder.Count - reported >= 5000)

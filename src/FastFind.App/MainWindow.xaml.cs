@@ -301,6 +301,7 @@ public partial class MainWindow : Window
         else if (ctrl && !alt && shift && key == Key.T) pane.ReopenClosedTab();
         else if (ctrl && !alt && key == Key.T) pane.NewTabCommand.Execute(null);
         else if (ctrl && !alt && (key == Key.W || key == Key.F4)) pane.CloseTab(pane.SelectedTab);
+        else if (ctrl && !alt && shift && key == Key.P) ShowPalette();
         else if (ctrl && !alt && !shift && key == Key.P) ShowJump();
         else if (ctrl && !alt && shift && key == Key.F) SearchEverywhere();
         else if (ctrl && !alt && !shift && key == Key.B) ViewModel.SidebarVisible = !ViewModel.SidebarVisible;
@@ -330,9 +331,11 @@ public partial class MainWindow : Window
         w.ShowDialog();
     }
 
-    private void ShowJump()
+    private void ShowJump() => OpenJump(null);
+
+    private void OpenJump(IReadOnlyList<JumpWindow.Target>? commands)
     {
-        var jump = new JumpWindow(ViewModel) { Owner = this };
+        var jump = new JumpWindow(ViewModel, commands) { Owner = this };
         // Centre it near the top of this window, in device-independent units whatever the monitor's scaling.
         var origin = PointToScreen(new Point(0, 0));
         var source = PresentationSource.FromVisual(this);
@@ -370,6 +373,16 @@ public partial class MainWindow : Window
     {
         switch (item.Kind)
         {
+            case SidebarKind.Commands: ShowPalette(); break;
+            case SidebarKind.NewCollection: EditCollection(); break;
+            case SidebarKind.Collection: AnalysisWindow.Collection(this, item.Collection!); break;
+            case SidebarKind.Changes:
+            case SidebarKind.Integrity:
+                if (ViewModel.ActiveTab is not { IsEverywhere: false } current)
+                    MessageBox.Show(this, "Open a folder or drive first.");
+                else if (item.Kind == SidebarKind.Changes) AnalysisWindow.Changes(this, current.Location);
+                else AnalysisWindow.VerifyFolder(this, current.Location);
+                break;
             case SidebarKind.UndoRename:
                 UndoRename();
                 break;

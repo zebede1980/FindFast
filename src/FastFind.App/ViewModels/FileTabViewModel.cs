@@ -141,6 +141,20 @@ public sealed class FileTabViewModel : ObservableObject, IDisposable
         set => Set(ref _showTiles, value);
     }
 
+    private int _thumbnailPixels = Math.Clamp(App.Settings.ThumbnailPixels, 64, 256);
+    public int ThumbnailPixels
+    {
+        get => _thumbnailPixels;
+        set
+        {
+            if (!Set(ref _thumbnailPixels, Math.Clamp(value, 64, 256))) return;
+            OnPropertyChanged(nameof(TileWidth));
+            OnPropertyChanged(nameof(TileHeight));
+        }
+    }
+    public double TileWidth => ThumbnailPixels + 20;
+    public double TileHeight => ThumbnailPixels + 60;
+
     public bool CanGoBack => _back.Count > 0;
     public bool CanGoForward => _forward.Count > 0;
     public bool CanGoUp => !IsEverywhere && PathUtil.Parent(_location) != null;
@@ -428,6 +442,7 @@ public sealed class FileTabViewModel : ObservableObject, IDisposable
     public void ApplySmartFolder(SmartFolder saved)
     {
         ShowTiles = saved.Tab.Tiles;
+        ThumbnailPixels = saved.Tab.ThumbnailPixels;
         MatchCase = saved.MatchCase;
         UseRegex = saved.UseRegex;
         WholeWord = saved.WholeWord;
@@ -679,7 +694,7 @@ public sealed class FileTabViewModel : ObservableObject, IDisposable
         }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.FromCurrentSynchronizationContext());
     }
 
-    public TabState ToState() => new() { Location = _location, Query = _queryText, Recursive = _recursive, Locked = _isLocked, Tiles = _showTiles };
+    public TabState ToState() => new() { Location = _location, Query = _queryText, Recursive = _recursive, Locked = _isLocked, Tiles = _showTiles, ThumbnailPixels = _thumbnailPixels };
 
     /// <summary>What assistive technology announces for the tab.</summary>
     public override string ToString() => IsEverywhere ? Title : $"{Title} ({_location})";

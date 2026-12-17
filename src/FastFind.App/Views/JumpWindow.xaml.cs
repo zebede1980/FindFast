@@ -15,7 +15,8 @@ namespace FastFind.App.Views;
 /// </summary>
 public partial class JumpWindow : Window
 {
-    public sealed record Target(string Glyph, string Name, string Path);
+    public sealed record Target(string Glyph, string Name, string Path, Action? Run = null);
+    private readonly IReadOnlyList<Target>? _commands;
 
     private const int MaxResults = 60;
     private readonly MainViewModel _main;
@@ -23,10 +24,17 @@ public partial class JumpWindow : Window
     private CancellationTokenSource? _cts;
     private bool _closing;
 
-    public JumpWindow(MainViewModel main)
+    public JumpWindow(MainViewModel main, IReadOnlyList<Target>? commands = null)
     {
         _main = main;
         InitializeComponent();
+        _commands = commands;
+        if (commands != null)
+        {
+            Title = "Command palette";
+            Placeholder.Text = "Search commands, collections and saved searches";
+            Hint.Text = "↑ ↓  Choose    ·    Enter  Run    ·    Esc  Close";
+        }
         _debounce = new DispatcherTimer(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(60) };
         _debounce.Tick += (_, _) => { _debounce.Stop(); Search(); };
         Loaded += (_, _) => { Box.Focus(); Search(); };
@@ -55,6 +63,15 @@ public partial class JumpWindow : Window
         _cts?.Cancel();
         var cts = _cts = new CancellationTokenSource();
         string text = Box.Text.Trim();
+        if (_commands != null)
+        {
+            var terms = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            Show(_commands.Where(c => terms.All(term => (c.Name + " " + c.Path).Contains(term, StringComparison.OrdinalIgnoreCase)))
+                .OrderByDescending(c => c.Name.StartsWith(text, StringComparison.OrdinalIgnoreCase)).ToList());
+            if (List.Items.Count == 0) Hint.Text = "No commands match";
+            else Hint.Text = "↑ ↓  Choose    ·    Enter  Run    ·    Esc  Close";
+            return;
+        }
         var words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
 
         var known = KnownPlaces()
@@ -126,6 +143,12 @@ public partial class JumpWindow : Window
 
     private void Go()
     {
+        if (_commands != null)
+        {
+            if (_debounce.IsEnabled) { _debounce.Stop(); Search(); }
+            if (List.SelectedItem is Target { Run: { } run }) { Finish(); Dispatcher.BeginInvoke(run); }
+            return;
+        }
         string? path = (List.SelectedItem as Target)?.Path;
         if (path == null)
         {

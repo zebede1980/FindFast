@@ -19,6 +19,7 @@ public sealed class VolumeState
     public string ProgressText { get; internal set; } = "";
     public long Entries => Index?.LiveCount ?? 0;
     public TimeSpan BuildTime { get; internal set; }
+    internal int Scanning;
     internal IDisposable? Watcher { get; set; }
     internal CancellationTokenSource? Cts { get; set; }
     public bool LiveUpdates => Watcher != null;
@@ -119,10 +120,17 @@ public sealed class IndexManager : IDisposable
         try
         {
             var present = new List<VolumeState>();
+            bool availabilityChanged = false;
             foreach (var d in DriveInfo.GetDrives())
             {
                 try
                 {
+                    if (d.DriveType == DriveType.Network && Options.IncludeNetwork && !Options.ExcludedRoots.Contains(d.Name))
+                    {
+                        if (!d.IsReady) availabilityChanged |= MarkUnavailable(d.Name);
+                        present.Add(new VolumeState { Root = d.Name, Label = d.Name, Format = "Network", DriveType = DriveType.Network, IsNetwork = true });
+                        continue;
+                    }
                     if (!d.IsReady) continue; // locked BitLocker volumes and empty card readers report not ready
                     bool wanted = d.DriveType switch
                     {
@@ -152,12 +160,13 @@ public sealed class IndexManager : IDisposable
                     var probe = Task.Run(() => Directory.Exists(root));
                     return probe.Wait(TimeSpan.FromSeconds(4)) && probe.Result;
                 });
-                if (!reachable) continue;
+                // Keep configured shares registered so offline searches can use the last good cache.
+                if (!reachable) availabilityChanged |= MarkUnavailable(root);
                 present.Add(new VolumeState { Root = root, Label = root.TrimEnd('\\'), Format = "Network", DriveType = DriveType.Network, Status = VolumeStatus.Pending, IsNetwork = true });
             }
 
             var toStart = new List<VolumeState>();
-            bool changed = false;
+            bool changed = availabilityChanged;
             lock (_gate)
             {
                 foreach (var candidate in present)
@@ -202,8 +211,8 @@ public sealed class IndexManager : IDisposable
         VolumeState? vs;
         lock (_gate) _volumes.TryGetValue(root, out vs);
         if (vs == null) return Task.CompletedTask;
+        if (vs.IsNetwork) return IndexVolumeAsync(vs, force: true);
         Teardown(vs);
-        vs.Index = null;
         return IndexVolumeAsync(vs, force: true);
     }
 
@@ -214,8 +223,9 @@ public sealed class IndexManager : IDisposable
     {
         foreach (var vs in Volumes)
         {
-            if (!vs.IsNetwork || vs.Status != VolumeStatus.Ready || vs.Index == null) continue;
-            if (DateTime.UtcNow - vs.Index.BuiltAtUtc >= Options.NetworkRescanInterval)
+            if (!vs.IsNetwork || vs.Scanning != 0) continue;
+            if (vs.Error != null ? vs.NextScanUtc <= DateTime.UtcNow :
+                vs.Index != null && DateTime.UtcNow - vs.Index.BuiltAtUtc >= Options.NetworkRescanInterval)
             {
                 Log?.Invoke($"Scheduled rescan of {vs.Root}");
                 _ = RebuildAsync(vs.Root);
@@ -223,19 +233,49 @@ public sealed class IndexManager : IDisposable
         }
     }
 
-    private async Task IndexVolumeAsync(VolumeState vs, bool force)
+    private bool MarkUnavailable(string root)
     {
+        lock (_gate)
+        {
+            if (!_volumes.TryGetValue(root, out var state) || state.Error != null || state.Scanning != 0) return false;
+            NetworkFailure(state, "Location unavailable");
+            return true;
+        }
+    }
+
+    private static void NetworkFailure(VolumeState vs, string error)
+    {
+        vs.Error = error;
+        vs.Status = vs.Index == null ? VolumeStatus.Failed : VolumeStatus.Ready;
+        vs.NextScanUtc = DateTime.UtcNow.AddMinutes(2);
+        vs.ProgressText = (vs.Index == null ? "Offline" : "Stale snapshot") + $" · retry in 2 min · {error}";
+    }
+
+    internal async Task IndexVolumeAsync(VolumeState vs, bool force)
+    {
+        if (vs.Status == VolumeStatus.Removed || vs.IsNetwork && Interlocked.Exchange(ref vs.Scanning, 1) != 0) return;
+        try { await ScanAsync(vs, force); }
+        finally
+        {
+            if (vs.IsNetwork) Interlocked.Exchange(ref vs.Scanning, 0);
+        }
+    }
+
+    private async Task ScanAsync(VolumeState vs, bool force)
+    {
+        if (vs.IsNetwork) vs.Cts?.Dispose();
         var cts = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token);
         vs.Cts = cts;
         var ct = cts.Token;
-        vs.Status = VolumeStatus.Indexing;
-        vs.Error = null;
-        vs.ProgressText = "Starting";
+        if (vs.Index == null) vs.Status = VolumeStatus.Indexing;
+        if (vs.Index == null) vs.Error = null;
+        vs.ProgressText = vs.Index == null ? "Starting" : "Refreshing · using previous snapshot";
         VolumesChanged?.Invoke();
         var sw = System.Diagnostics.Stopwatch.StartNew();
         var lastReport = DateTime.MinValue;
         var progress = new Progress<IndexProgress>(p =>
         {
+            if (ct.IsCancellationRequested || vs.IsNetwork && (vs.Scanning == 0 || vs.Error != null)) return;
             vs.ProgressText = p.Total > 0 ? $"{p.Phase} {p.Processed * 100 / Math.Max(1, p.Total)}%" : $"{p.Phase} {p.Processed:N0}";
             if ((DateTime.UtcNow - lastReport).TotalMilliseconds > 200) { lastReport = DateTime.UtcNow; VolumesChanged?.Invoke(); }
         });
@@ -270,6 +310,7 @@ public sealed class IndexManager : IDisposable
                 if (cacheDir != null && vs.Index == null)
                 {
                     var cached = await Task.Run(() => IndexCache.TryLoad(cacheDir, vs.Root, TimeSpan.FromDays(30)), ct);
+                    ct.ThrowIfCancellationRequested();
                     if (cached != null)
                     {
                         if (!vs.IsNetwork) AttachWalkWatcher(ListenForChanges(vs), cached, vs);
@@ -280,7 +321,7 @@ public sealed class IndexManager : IDisposable
                         vs.Mode = IndexMode.DirectoryWalk;
                         vs.Status = VolumeStatus.Ready;
                         // Network locations are only rescanned when the cache is older than the schedule interval.
-                        skipRescan = vs.IsNetwork && !force && DateTime.UtcNow - cached.BuiltAtUtc < Options.NetworkRescanInterval;
+                        skipRescan = vs.IsNetwork && !force && DateTime.UtcNow - cached.BuiltAtUtc < Options.NetworkRescanInterval && await Task.Run(() => Directory.Exists(vs.Root), ct);
                         vs.ProgressText = skipRescan ? "" : "Cached; refreshing";
                         Log?.Invoke($"{vs.Root}: loaded {cached.LiveCount:N0} cached entries in {sw.Elapsed.TotalSeconds:F1}s" + (skipRescan ? " (next scan on schedule)" : "; rescanning in background"));
                         VolumesChanged?.Invoke();
@@ -300,7 +341,8 @@ public sealed class IndexManager : IDisposable
                 var listening = vs.IsNetwork ? null : ListenForChanges(vs);
                 try
                 {
-                    index = await Task.Run(() => (VolumeIndex)DirectoryWalkIndexer.Build(vs.Root, progress, ct), ct);
+                    index = await Task.Run(() => (VolumeIndex)DirectoryWalkIndexer.Build(vs.Root, progress, ct, requireComplete: vs.IsNetwork), ct);
+                    ct.ThrowIfCancellationRequested();
                 }
                 catch
                 {
@@ -331,7 +373,9 @@ public sealed class IndexManager : IDisposable
             _ = Task.Run(() => { try { sized.UpdateFolderSizes(); } catch (Exception) { } });
 
             bool swapped = vs.Index != null && !ReferenceEquals(vs.Index, index);
+            ct.ThrowIfCancellationRequested();
             vs.Index = index;
+            vs.Error = null;
             vs.BuildTime = sw.Elapsed;
             vs.Status = VolumeStatus.Ready;
             vs.ProgressText = "";
@@ -348,12 +392,12 @@ public sealed class IndexManager : IDisposable
         }
         catch (OperationCanceledException)
         {
-            vs.Status = VolumeStatus.Pending;
+            if (vs.Status != VolumeStatus.Removed) vs.Status = vs.Index == null ? VolumeStatus.Pending : VolumeStatus.Ready;
         }
         catch (Exception ex)
         {
-            vs.Status = VolumeStatus.Failed;
-            vs.Error = ex.Message;
+            if (vs.IsNetwork && !ct.IsCancellationRequested) NetworkFailure(vs, ex.GetBaseException().Message);
+            else if (!ct.IsCancellationRequested) { vs.Status = VolumeStatus.Failed; vs.Error = ex.Message; }
             Log?.Invoke($"Indexing {vs.Root} failed: {ex.Message}");
         }
         VolumesChanged?.Invoke();

@@ -5,6 +5,18 @@ namespace FastFind.App.Services;
 
 public sealed record ActivityRow(DateTime Time, string Action, string Path, string? Previous);
 
+public sealed record FolderHeat(string Path, int Created, int Changed, int Deleted, int Renamed, int Total, double Heat)
+{
+    public static List<FolderHeat> Summarize(IEnumerable<ActivityRow> events)
+    {
+        var groups = events.GroupBy(e => System.IO.Path.GetDirectoryName(e.Path) ?? e.Path, StringComparer.OrdinalIgnoreCase)
+            .OrderByDescending(g => g.Count()).ToList();
+        int max = groups.FirstOrDefault()?.Count() ?? 1;
+        return groups.Select(g => new FolderHeat(g.Key, g.Count(e => e.Action == "Created"), g.Count(e => e.Action == "Changed"),
+            g.Count(e => e.Action == "Deleted"), g.Count(e => e.Action == "Renamed"), g.Count(), (double)g.Count() / max)).ToList();
+    }
+}
+
 /// <summary>Local to an open activity view. Do no disk IO on the watcher callback thread.</summary>
 public sealed class ActivityMonitor : IDisposable
 {

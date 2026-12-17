@@ -60,8 +60,8 @@
                                         <StackPanel Orientation="Horizontal">
                                             <Button Style="{StaticResource CrumbButton}" Content="{Binding Name}" Tag="{Binding Path}" Click="OnCrumbClick"
                                                     ToolTip="{Binding Path}" AllowDrop="True" DragOver="OnCrumbDragOver" Drop="OnCrumbDrop" />
-                                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE76C;" FontSize="8" VerticalAlignment="Center" Margin="1,1,1,0"
-                                                       Foreground="{DynamicResource FrostTextTertiaryBrush}" />
+                                            <Button Style="{StaticResource CrumbButton}" FontFamily="{StaticResource IconFont}" Content="&#xE76C;"
+                                                    FontSize="9" Padding="4,5" Tag="{Binding Path}" Click="OnSiblings" ToolTip="Sibling folders" />
                                         </StackPanel>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
@@ -97,6 +97,10 @@
                               ToolTip="Thumbnails: show the files as a grid of pictures (Ctrl+Shift+2; Ctrl+Shift+6 for the list)">
                     <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8A9;" FontSize="13" />
                 </ToggleButton>
+                <Button Style="{StaticResource CrumbButton}" Click="OnTileSizes" ToolTip="Thumbnail size (Ctrl+mouse wheel)"
+                        Visibility="{Binding ShowTiles, Converter={StaticResource BoolToVisibility}}" Padding="4,3">
+                    <TextBlock Text="{Binding ThumbnailPixels, StringFormat={}{0} px}"/>
+                </Button>
                 <ToggleButton x:Name="SubfoldersToggle" Style="{StaticResource PillToggle}" IsChecked="{Binding Recursive}" AutomationProperties.Name="Include subfolders"
                               ToolTip="Include subfolders: show this folder and everything beneath it as one list (Ctrl+Shift+R)"
                               Visibility="{Binding IsEverywhere, Converter={StaticResource InverseBoolToVisibility}}">
@@ -348,7 +352,7 @@
             </DataGrid>
 
             <!-- The same files as a grid of thumbnails. Its items are set from code, and only while it is on show. -->
-            <ctl:TileListBox x:Name="Tiles" Visibility="Collapsed" SelectionMode="Extended" Background="Transparent" BorderThickness="0" Padding="0"
+            <ctl:TileListBox x:Name="Tiles" PreviewMouseWheel="OnTileWheel" Visibility="Collapsed" SelectionMode="Extended" Background="Transparent" BorderThickness="0" Padding="0"
                              FontSize="12" AllowDrop="True" AutomationProperties.Name="Files"
                              ScrollViewer.CanContentScroll="True" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                              VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Standard"
@@ -359,7 +363,7 @@
                              DragOver="OnGridDragOver" DragLeave="OnGridDragLeave" Drop="OnGridDrop">
                 <ctl:TileListBox.ItemsPanel>
                     <ItemsPanelTemplate>
-                        <ctl:VirtualizingTilePanel TileWidth="132" TileHeight="164" />
+                        <ctl:VirtualizingTilePanel TileWidth="{Binding DataContext.TileWidth, RelativeSource={RelativeSource AncestorType=UserControl}}" TileHeight="{Binding DataContext.TileHeight, RelativeSource={RelativeSource AncestorType=UserControl}}" />
                     </ItemsPanelTemplate>
                 </ctl:TileListBox.ItemsPanel>
                 <ctl:TileListBox.ItemContainerStyle>
@@ -377,7 +381,8 @@
                                                                     TextWrapping="Wrap" TextTrimming="CharacterEllipsis" TextAlignment="Center"
                                                                     HighlightBrush="{DynamicResource AccentTextFillColorPrimaryBrush}"
                                                                     Highlighter="{Binding DataContext.NameHighlighter, RelativeSource={RelativeSource AncestorType=UserControl}}" />
-                                            <ctl:ThumbnailImage File="{Binding}" ThumbnailSize="112" Width="112" Height="104" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                            <ctl:ThumbnailImage File="{Binding}" ThumbnailSize="{Binding DataContext.ThumbnailPixels, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                Width="{Binding ThumbnailSize, RelativeSource={RelativeSource Self}}" Height="{Binding ThumbnailSize, RelativeSource={RelativeSource Self}}" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                         </DockPanel>
                                     </Border>
                                     <ControlTemplate.Triggers>

@@ -17,7 +17,7 @@ public sealed class ThumbnailImage : Image
 
     /// <summary>The size the thumbnail is drawn at, in device-independent pixels; the request allows for the screen's scaling.</summary>
     public static readonly DependencyProperty ThumbnailSizeProperty = DependencyProperty.Register(nameof(ThumbnailSize), typeof(double), typeof(ThumbnailImage),
-        new PropertyMetadata(112.0));
+        new PropertyMetadata(112.0, (d, _) => ((ThumbnailImage)d).Load()));
 
     public FileRow? File { get => (FileRow?)GetValue(FileProperty); set => SetValue(FileProperty, value); }
     public double ThumbnailSize { get => (double)GetValue(ThumbnailSizeProperty); set => SetValue(ThumbnailSizeProperty, value); }

@@ -22,11 +22,18 @@ public static class ZipOps
         {
             using (var archive = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true))
             {
+                var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 foreach (var path in paths)
                 {
                     ct.ThrowIfCancellationRequested();
-                    if (Directory.Exists(path)) AddDirectory(archive, path, Path.GetFileName(path.TrimEnd('\\')), ct);
-                    else archive.CreateEntryFromFile(path, Path.GetFileName(path), CompressionLevel.Optimal);
+                    bool folderItem = Directory.Exists(path);
+                    string original = Path.GetFileName(path.TrimEnd('\\'));
+                    if (original.Length == 0) throw new IOException("Choose folders inside the drive to compress.");
+                    string extension = folderItem ? "" : Path.GetExtension(original);
+                    string name = original;
+                    for (int n = 2; !names.Add(name); n++) name = $"{original[..^extension.Length]} ({n}){extension}";
+                    if (folderItem) AddDirectory(archive, path, name, ct);
+                    else archive.CreateEntryFromFile(path, name, CompressionLevel.Optimal);
                 }
             }
             ct.ThrowIfCancellationRequested();

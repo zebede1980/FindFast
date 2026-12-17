@@ -13,10 +13,19 @@ public sealed record FolderChange(string Path, long Before, long Now, int FileCh
     public long Delta => Now - Before;
 }
 
-public sealed class DiskHistory(string directory, SizeTree tree)
+public sealed partial class DiskHistory(string directory, SizeTree tree)
 {
-    private readonly string _folder = Path.Combine(directory, Convert.ToHexString(SHA256.HashData(
-        Encoding.UTF8.GetBytes(tree.RootPath.ToUpperInvariant() + "|" + tree.RootIdentity))));
+    private SizeTree Source => tree;
+    private readonly string _folder = Folder(directory, tree.RootPath, tree.RootIdentity);
+    private static string Folder(string directory, string root, string identity) =>
+        Path.Combine(directory, Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(root.ToUpperInvariant() + "|" + identity))));
+
+    internal static bool Recorded(string directory, HistoryLocation location, DateTime day)
+    {
+        string folder = Folder(directory, location.Root, location.Identity);
+        string name = day.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) + ".gz";
+        return File.Exists(Path.Combine(folder, name)) && File.Exists(Path.Combine(folder, "Files", name));
+    }
 
     private static Dictionary<string, FolderTotal> ReadTree(SizeTree source, CancellationToken ct)
     {
@@ -31,7 +40,7 @@ public sealed class DiskHistory(string directory, SizeTree tree)
     }
 
     // First measurement of each day is the baseline. Never replace it on a refresh.
-    public string[] Record(DateTime date, CancellationToken ct)
+    public string[] Record(DateTime date, CancellationToken ct, int keep = 30)
     {
         Directory.CreateDirectory(_folder);
         string final = Path.Combine(_folder, date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) + ".gz");
@@ -55,14 +64,27 @@ public sealed class DiskHistory(string directory, SizeTree tree)
             catch (IOException) when (File.Exists(final)) { }
         }
         var files = Directory.GetFiles(_folder, "????-??-??.gz").OrderDescending(StringComparer.Ordinal).ToArray();
-        foreach (var old in files.Skip(30)) File.Delete(old);
-        return files.Take(30).ToArray();
+        keep = Math.Clamp(keep, 1, 365);
+        foreach (var old in files.Skip(keep)) File.Delete(old);
+        return files.Take(keep).ToArray();
     }
 
-    public List<FolderChange> Compare(string snapshot, CancellationToken ct)
+    private static Dictionary<string, FolderTotal> ReadSavedTotals(string path, CancellationToken ct)
+    {
+        var totals = new Dictionary<string, FolderTotal>(StringComparer.OrdinalIgnoreCase);
+        using var reader = new BinaryReader(new GZipStream(File.OpenRead(path), CompressionMode.Decompress));
+        while (reader.ReadString() is { Length: > 0 } folder)
+        {
+            ct.ThrowIfCancellationRequested();
+            totals.Add(folder, new(reader.ReadInt64(), reader.ReadInt32()));
+        }
+        return totals;
+    }
+
+    public List<FolderChange> Compare(string snapshot, CancellationToken ct, string? end = null)
     {
         using var reader = new BinaryReader(new GZipStream(File.OpenRead(snapshot), CompressionMode.Decompress));
-        var current = ReadTree(tree, ct);
+        var current = end == null ? ReadTree(tree, ct) : ReadSavedTotals(end, ct);
         var changes = new List<FolderChange>();
         while (reader.ReadString() is { Length: > 0 } path)
         {

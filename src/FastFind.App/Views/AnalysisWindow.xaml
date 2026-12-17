@@ -5,6 +5,9 @@
         Width="990" Height="640" MinWidth="680" MinHeight="420" WindowStartupLocation="CenterOwner"
         FontFamily="{DynamicResource UiFont}">
     <Window.Resources>
+        <DataTemplate x:Key="Heat">
+            <ProgressBar Value="{Binding Heat, Mode=OneWay}" Maximum="1" Height="12" Margin="8,0" Foreground="#EC8035"/>
+        </DataTemplate>
         <DataTemplate x:Key="Match">
             <controls:HighlightTextBlock SourceText="{Binding Excerpt}" Margin="6,0" VerticalAlignment="Center"
                 Highlighter="{Binding Tag, RelativeSource={RelativeSource AncestorType=Window}}" TextTrimming="CharacterEllipsis"/>
