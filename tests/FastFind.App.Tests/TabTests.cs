@@ -521,4 +521,111 @@ public sealed class OtherPaneTests : IDisposable
         Assert.True(main.Left.SelectedTab!.ShowTiles);
         return Task.CompletedTask;
     });
+
+    [Fact]
+    public void ATabMovedAcrossIsTheSameTabAndTheOtherPaneBecomesActive() => Ui.Run(async () =>
+    {
+        var main = Start(dualPane: true);
+        var stays = main.Left.SelectedTab!;
+        var moved = main.Left.AddTab(_docs);
+        await Ui.WaitFor(() => moved.Results.Count == 2, "Docs to load");
+        moved.IsLocked = true;
+        moved.QueryText = "plan";
+        await Ui.WaitFor(() => moved.Results.Count == 1, "the filter to apply");
+
+        main.MoveTab(moved, main.Right);
+
+        Assert.Equal(new[] { stays }, main.Left.Tabs);
+        Assert.Same(stays, main.Left.SelectedTab);
+        Assert.True(stays.IsSelectedTab);
+        Assert.Equal(2, main.Right.Tabs.Count);
+        Assert.Same(moved, main.Right.Tabs[1]); // it goes on the end unless told where
+        Assert.Same(moved, main.Right.SelectedTab);
+        Assert.True(moved.IsSelectedTab);
+        Assert.False(main.Right.Tabs[0].IsSelectedTab);
+        Assert.Same(main.Right, main.ActivePane);
+        // Nothing about it was rebuilt: the lock, the filter and what it had listed all came with it.
+        Assert.True(moved.IsLocked);
+        Assert.Equal("plan", moved.QueryText);
+        Assert.Single(moved.Results);
+
+        // It was moved, not closed, so there is nothing to reopen on the side it left.
+        main.Left.ReopenClosedTab();
+        Assert.Single(main.Left.Tabs);
+
+        // And it is still alive on the other side: it goes on following its folder.
+        moved.QueryText = "";
+        await Ui.WaitFor(() => moved.Results.Count == 2, "the filter to clear");
+    });
+
+    [Fact]
+    public void ATabCanBeDroppedAtAChosenPlaceInTheOtherStrip() => Ui.Run(() =>
+    {
+        var main = Start(dualPane: true);
+        var first = main.Right.SelectedTab!;
+        var second = main.Right.AddTab(_old);
+        var moved = main.Left.AddTab(_docs);
+
+        main.MoveTab(moved, main.Right, 1);
+
+        Assert.Equal(new[] { first, moved, second }, main.Right.Tabs);
+        Assert.Same(moved, main.Right.SelectedTab);
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public void MovingATabToTheRightWithOnePaneShowingOpensTheSecondPane() => Ui.Run(() =>
+    {
+        var main = Start(dualPane: false);
+        var moved = main.Left.AddTab(_docs);
+
+        main.MoveTab(moved, main.Right);
+
+        Assert.True(main.IsDualPane);
+        Assert.Same(moved, main.Right.SelectedTab);
+        Assert.Same(main.Right, main.ActivePane);
+        Assert.True(main.Right.IsActive);
+        Assert.Single(main.Left.Tabs);
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public void TakingAPanesOnlyTabLeavesTheHomeFolderBehind() => Ui.Run(() =>
+    {
+        var main = Start(dualPane: true);
+        var only = main.Left.SelectedTab!;
+
+        main.MoveTab(only, main.Right);
+
+        Assert.Single(main.Left.Tabs);
+        Assert.NotSame(only, main.Left.SelectedTab);
+        Assert.Equal(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), main.Left.SelectedTab!.Location);
+        Assert.True(main.Left.SelectedTab.IsSelectedTab);
+        Assert.Same(only, main.Right.SelectedTab);
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public void ATabCanBeMovedAlongItsOwnStripWithoutChangingWhichTabIsShowing() => Ui.Run(() =>
+    {
+        var main = Start(dualPane: true);
+        var a = main.Left.SelectedTab!;
+        var b = main.Left.AddTab(_docs);
+        var c = main.Left.AddTab(_old);
+        Assert.Equal(new[] { a, b, c }, main.Left.Tabs);
+        main.Left.SelectedTab = b;
+
+        main.MoveTab(a, main.Left, 2);
+        Assert.Equal(new[] { b, c, a }, main.Left.Tabs);
+        Assert.Same(b, main.Left.SelectedTab);
+
+        main.MoveTab(a, main.Left, 0);
+        Assert.Equal(new[] { a, b, c }, main.Left.Tabs);
+
+        main.MoveTab(a, main.Left); // no place given: the end
+        Assert.Equal(new[] { b, c, a }, main.Left.Tabs);
+        Assert.Same(b, main.Left.SelectedTab);
+        Assert.Same(main.Left, main.ActivePane);
+        return Task.CompletedTask;
+    });
 }

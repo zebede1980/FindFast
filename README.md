@@ -23,6 +23,8 @@ the empty space stands in for the column headings. Each tab remembers which view
 * **Two panes side by side** (Ctrl+\ for one or two), each with its own **tabs**, address bar, history and filter box.
   Tab moves between panes; drag the gap between them to resize, double-click it to equalise. **Open in other pane**
   (right-click, or Shift+Enter) shows a folder on the opposite side, bringing up the second pane if only one is showing.
+  **Drag a tab** along its strip to reorder it, or onto the other pane to move it there (or right-click it and choose
+  Move to other pane). With one pane showing, drag a tab down off the strip and let go to open it in a second pane.
   **Lock a tab** (padlock button or Ctrl+Shift+L) and a single click on a folder (or Enter) shows it in the other pane
   instead, so you can work through a folder's contents one by one without losing your place.
 * **A glass window**: the desktop shows through, blurred, behind panes of tinted glass, in dark or light to match

@@ -5,7 +5,7 @@
              xmlns:vm="clr-namespace:FastFind.App.ViewModels"
              Focusable="False" AllowDrop="True">
     <!-- A pane is a sheet of glass. The margin is half the gap between it and its neighbours. -->
-    <Grid Margin="4,0,4,4">
+    <Grid x:Name="Sheet" Margin="4,0,4,4">
         <Border CornerRadius="12" BorderThickness="1" Background="{DynamicResource FrostPaneBrush}" BorderBrush="{DynamicResource FrostCardStrokeBrush}" />
         <!-- Marks the pane that keyboard commands act on: its edge lights up in the accent colour and glows, like a lit
              tube round the glass. With one pane there is nothing to tell apart, so it stays off. It is an outline with
@@ -32,7 +32,7 @@
         </Border>
 
         <TabControl x:Name="Tabs" Style="{StaticResource SearchTabControl}" ItemsSource="{Binding Tabs}" SelectedItem="{Binding SelectedTab}"
-                    PreviewMouseDown="OnTabsPreviewMouseDown">
+                    PreviewMouseDown="OnTabsPreviewMouseDown" PreviewMouseMove="OnTabsPreviewMouseMove">
             <TabControl.ContentTemplate>
                 <DataTemplate DataType="{x:Type vm:FileTabViewModel}">
                     <views:FilePaneView />
@@ -45,5 +45,20 @@
             <Button x:Name="NewTabButton" Style="{StaticResource IconButton}" Width="30" Height="30" Margin="0" FontSize="12" Content="&#xE710;" ToolTip="New tab (Ctrl+T)" AutomationProperties.Name="New tab"
                     Command="{Binding NewTabCommand}" />
         </StackPanel>
+
+        <!-- Shown while a tab is dragged over the pane: the glass that will receive it lights up and says what letting go
+             does. With one pane it covers the right-hand half, which is where the second pane is about to appear. -->
+        <Border x:Name="TabDropHint" Visibility="Collapsed" IsHitTestVisible="False" CornerRadius="12" BorderThickness="1.5"
+                BorderBrush="{DynamicResource FrostActiveStrokeBrush}">
+            <Grid>
+                <Border CornerRadius="11" Opacity="0.16" Background="{DynamicResource AccentFillColorDefaultBrush}" />
+                <Border HorizontalAlignment="Center" VerticalAlignment="Center" CornerRadius="8" Padding="14,7" Background="{DynamicResource AccentFillColorDefaultBrush}">
+                    <TextBlock x:Name="TabDropHintText" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextOnAccentFillColorPrimaryBrush}" />
+                </Border>
+            </Grid>
+        </Border>
+        <!-- Where a tab dropped on the strip will go: a bar in the gap between two tabs -->
+        <Border x:Name="TabInsertMark" Visibility="Collapsed" IsHitTestVisible="False" Width="3" Height="24" CornerRadius="1.5"
+                HorizontalAlignment="Left" VerticalAlignment="Top" Background="{DynamicResource AccentFillColorDefaultBrush}" />
     </Grid>
 </UserControl>

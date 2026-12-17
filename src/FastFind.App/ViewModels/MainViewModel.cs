@@ -158,6 +158,28 @@ public sealed class MainViewModel : ObservableObject
         else other.AddTab(folder, selectName: select);
     }
 
+    /// <summary>
+    /// Moves a tab to the other pane, or along its own strip. The tab itself moves, so it keeps its folder, filter,
+    /// history and whatever was selected in it. Moving a tab to the right while only one pane is showing turns the
+    /// second pane on to receive it. The pane it lands in becomes the active one. A pane is never left without a tab:
+    /// when its last one is taken, the home folder takes its place, as it does when the last tab is closed.
+    /// </summary>
+    /// <param name="index">Where in the target pane's strip the tab lands; null puts it at the end.</param>
+    public void MoveTab(FileTabViewModel tab, PaneViewModel target, int? index = null)
+    {
+        var source = PaneOf(tab);
+        if (source == null) return;
+        if (ReferenceEquals(source, target))
+        {
+            source.MoveTab(tab, index ?? source.Tabs.Count - 1);
+            return;
+        }
+        if (!IsDualPane) IsDualPane = true;
+        source.Release(tab);
+        target.Adopt(tab, index);
+        ActivePane = target;
+    }
+
     public FileTabViewModel? ActiveTab => ActivePane.SelectedTab;
 
     public bool IsDualPane

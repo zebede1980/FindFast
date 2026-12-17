@@ -46,6 +46,13 @@ public partial class MainWindow : Window
         InitializeChrome();
 
         PreviewKeyDown += OnPreviewKeyDown;
+        // A tab dragged anywhere but a pane (the sidebar, the title bar) has nowhere to land.
+        PreviewDragOver += (_, e) =>
+        {
+            if (!PaneView.IsTabDrag(e) || e.OriginalSource is DependencyObject d && FindVisualParent<PaneView>(d) != null) return;
+            e.Effects = DragDropEffects.None;
+            e.Handled = true;
+        };
         Closing += OnClosing;
         Closed += (_, _) => { _hotkey?.Dispose(); _tray?.Dispose(); };
         Loaded += (_, _) => ActiveView?.FocusGrid();

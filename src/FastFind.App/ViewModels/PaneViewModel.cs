@@ -62,11 +62,42 @@ public sealed class PaneViewModel : ObservableObject
         int i = Tabs.IndexOf(tab);
         if (i < 0) return;
         _closed.Push(tab.ToState());
-        // Never leave a pane without a tab: closing the last one resets it to the home folder.
+        Release(tab);
+        tab.Dispose();
+    }
+
+    /// <summary>
+    /// Takes a tab out of this pane without closing it, so it can be put in the other one. The tab next to it is shown
+    /// in its place.
+    /// </summary>
+    internal void Release(FileTabViewModel tab)
+    {
+        int i = Tabs.IndexOf(tab);
+        if (i < 0) return;
+        // Never leave a pane without a tab: when the last one goes, the home folder takes its place.
         if (Tabs.Count == 1) AddTab(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), select: false);
         Tabs.Remove(tab);
         if (ReferenceEquals(SelectedTab, tab) || SelectedTab == null) SelectedTab = Tabs[Math.Clamp(i, 0, Tabs.Count - 1)];
-        tab.Dispose();
+    }
+
+    /// <summary>Takes in a tab that has come from the other pane and shows it.</summary>
+    /// <param name="index">Where in the strip it goes; null puts it at the end.</param>
+    internal void Adopt(FileTabViewModel tab, int? index = null)
+    {
+        Tabs.Insert(Math.Clamp(index ?? Tabs.Count, 0, Tabs.Count), tab);
+        SelectedTab = tab;
+    }
+
+    /// <summary>Moves a tab to another position in this pane's strip. Whichever tab was showing stays on show.</summary>
+    public void MoveTab(FileTabViewModel tab, int index)
+    {
+        int from = Tabs.IndexOf(tab);
+        if (from < 0) return;
+        index = Math.Clamp(index, 0, Tabs.Count - 1);
+        if (index == from) return;
+        var showing = SelectedTab;
+        Tabs.Move(from, index);
+        SelectedTab = showing;
     }
 
     /// <summary>Brings back the most recently closed tab (Ctrl+Shift+T).</summary>

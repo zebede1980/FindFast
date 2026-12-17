@@ -33,7 +33,8 @@ public partial class FilePaneView : UserControl
         public List<string> Selected = new();
     }
 
-    private readonly ConditionalWeakTable<FileTabViewModel, TabViewState> _tabStates = new();
+    /// <summary>Shared by both panes, so a tab moved to the other pane arrives scrolled and selected as it left.</summary>
+    private static readonly ConditionalWeakTable<FileTabViewModel, TabViewState> _tabStates = new();
 
     private FileTabViewModel? Vm => DataContext as FileTabViewModel;
     private MainWindow? Main => Window.GetWindow(this) as MainWindow;
