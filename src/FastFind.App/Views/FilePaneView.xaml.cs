@@ -817,7 +817,7 @@ public partial class FilePaneView : UserControl
         if (e.ChangedButton == MouseButton.Middle && e.OriginalSource is DependencyObject source &&
             ItemContainerAt(source)?.DataContext is FileRow { IsDirectory: true, IsDeleted: false } folder)
         {
-            Pane?.AddTab(folder.FullPath);
+            if (Pane is { } from) from.Main.OpenInOtherPane(from, folder.FullPath, newTab: true);
             e.Handled = true;
             return;
         }

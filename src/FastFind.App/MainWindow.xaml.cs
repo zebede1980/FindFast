@@ -455,10 +455,14 @@ public partial class MainWindow : Window
 
     private void OnSidebarMouseDown(object sender, MouseButtonEventArgs e)
     {
-        // Middle-click opens the place in a new tab.
         if (e.ChangedButton == MouseButton.Middle && ItemOf(sender) is { } item)
         {
-            GoToSidebarItem(item, newTab: true);
+            if (AcceptsFiles(item))
+            {
+                var from = ViewModel.ActivePane;
+                WhenUnlocked(item.Path, () => ViewModel.OpenInOtherPane(from, item.Path, newTab: true));
+            }
+            else GoToSidebarItem(item, newTab: true);
             e.Handled = true;
         }
     }

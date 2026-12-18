@@ -98,7 +98,8 @@ the empty space stands in for the column headings. Each tab remembers which view
   in the sidebar to locate items, copy files or paths, create a ZIP, run matching custom actions or export the list.
   Removing references leaves files on disk. Moved or disconnected items may appear as unavailable.
 
-* Middle-click a folder in the list or thumbnail grid to open it in a new tab. **Ctrl+Shift+T** restores the last
+* Middle-click a folder in the list, thumbnail grid or sidebar to open a new tab in the opposite pane.
+  FastFind shows the second pane automatically and keeps the source pane active. **Ctrl+Shift+T** restores the last
   closed tab in the active pane, including filters and sort order.
 * **Smart folders** in the sidebar saves a named copy of the current tab. Open a saved search to rerun it in a
   new tab. Right-click to rename or remove it.

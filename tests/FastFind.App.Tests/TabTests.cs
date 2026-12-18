@@ -427,6 +427,27 @@ public sealed class OtherPaneTests : IDisposable
     }
 
     [Fact]
+    public void NewTabAcrossRevealsTheHiddenPaneAndKeepsExistingTabs() => Ui.Run(async () =>
+    {
+        var main = Start(dualPane: false);
+        var original = main.Right.SelectedTab;
+        main.OpenInOtherPane(main.Left, _docs, newTab: true);
+
+        Assert.True(main.IsDualPane);
+        Assert.Same(main.Left, main.ActivePane);
+        Assert.Equal(2, main.Right.Tabs.Count);
+        Assert.Contains(original!, main.Right.Tabs);
+        Assert.Equal(_empty, original!.Location);
+        await Ui.WaitFor(() => main.Right.SelectedTab!.Location == _docs && main.Right.SelectedTab.Results.Count == 2, "Docs in a separate tab");
+
+        main.ActivePane = main.Right;
+        main.OpenInOtherPane(main.Right, _old, newTab: true);
+        Assert.Same(main.Right, main.ActivePane);
+        Assert.Equal(2, main.Left.Tabs.Count);
+        Assert.Equal(_old, main.Left.SelectedTab!.Location);
+    });
+
+    [Fact]
     public void FromASinglePaneItBringsUpTheSecondPaneAtThatFolder() => Ui.Run(async () =>
     {
         var main = Start(dualPane: false);
