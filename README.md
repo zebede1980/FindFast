@@ -100,7 +100,8 @@ the empty space stands in for the column headings. Each tab remembers which view
 
 * Middle-click a folder in the list, thumbnail grid or sidebar to open a new tab in the opposite pane.
   FastFind shows the second pane automatically and keeps the source pane active. **Ctrl+Shift+T** restores the last
-  closed tab in the active pane, including filters and sort order.
+  closed tab in the active pane, including filters and sort order. Closing the final tab on the right
+  returns to a single pane. **Ctrl+Shift+T** can bring that pane and tab back.
 * **Smart folders** in the sidebar saves a named copy of the current tab. Open a saved search to rerun it in a
   new tab. Right-click to rename or remove it.
 * **Compare panes** (Ctrl+Shift+F7) reads the folders in both panes independently of filters. Choose recursion,

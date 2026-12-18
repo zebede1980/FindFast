@@ -62,7 +62,13 @@ public sealed class PaneViewModel : ObservableObject
         int i = Tabs.IndexOf(tab);
         if (i < 0) return;
         _closed.Push(tab.CaptureSmartFolder(tab.Title));
-        Release(tab);
+        if (Tabs.Count == 1 && ReferenceEquals(this, Main.Right))
+        {
+            Main.IsDualPane = false;
+            SelectedTab = null;
+            Tabs.Remove(tab);
+        }
+        else Release(tab);
         tab.Dispose();
     }
 
@@ -103,8 +109,14 @@ public sealed class PaneViewModel : ObservableObject
     /// <summary>Brings back the most recently closed tab (Ctrl+Shift+T).</summary>
     public void ReopenClosedTab()
     {
+        if (ReferenceEquals(this, Main.Left) && !Main.IsDualPane && Main.Right.Tabs.Count == 0 && Main.Right._closed.Count > 0)
+        {
+            Main.Right.ReopenClosedTab();
+            return;
+        }
         if (_closed.Count == 0) return;
         OpenSaved(_closed.Pop());
+        if (ReferenceEquals(this, Main.Right)) Main.IsDualPane = true;
     }
 
     public void OpenSaved(SmartFolder saved)

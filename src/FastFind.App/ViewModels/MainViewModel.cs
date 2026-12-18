@@ -155,8 +155,14 @@ public sealed class MainViewModel : ObservableObject
     /// tab on the other side always gets a new tab beside it rather than being navigated away.</param>
     public void OpenInOtherPane(PaneViewModel from, string folder, string? select = null, bool newTab = false)
     {
-        if (!IsDualPane) IsDualPane = true;
         var other = ReferenceEquals(from, Right) ? Left : Right;
+        if (other.Tabs.Count == 0)
+        {
+            other.AddTab(folder, selectName: select);
+            IsDualPane = true;
+            return;
+        }
+        if (!IsDualPane) IsDualPane = true;
         if (!newTab && other.SelectedTab is { IsLocked: false } tab) tab.Navigate(folder, select);
         else other.AddTab(folder, selectName: select);
     }
@@ -165,7 +171,7 @@ public sealed class MainViewModel : ObservableObject
     /// Moves a tab to the other pane, or along its own strip. The tab itself moves, so it keeps its folder, filter,
     /// history and whatever was selected in it. Moving a tab to the right while only one pane is showing turns the
     /// second pane on to receive it. The pane it lands in becomes the active one. A pane is never left without a tab:
-    /// when its last one is taken, the home folder takes its place, as it does when the last tab is closed.
+    /// when its last one is moved, the home folder takes its place.
     /// </summary>
     /// <param name="index">Where in the target pane's strip the tab lands; null puts it at the end.</param>
     public void MoveTab(FileTabViewModel tab, PaneViewModel target, int? index = null)
@@ -177,9 +183,9 @@ public sealed class MainViewModel : ObservableObject
             source.MoveTab(tab, index ?? source.Tabs.Count - 1);
             return;
         }
-        if (!IsDualPane) IsDualPane = true;
         source.Release(tab);
         target.Adopt(tab, index);
+        if (!IsDualPane) IsDualPane = true;
         ActivePane = target;
     }
 
@@ -195,7 +201,8 @@ public sealed class MainViewModel : ObservableObject
             if (!value) ActivePane = Left;
             UpdatePaneFlags();
             // A pane that was hidden may have missed changes; bring its visible tab up to date.
-            if (value) Right.SelectedTab?.Reload();
+            if (value && Right.Tabs.Count == 0) Right.AddTab(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
+            else if (value) Right.SelectedTab?.Reload();
         }
     }
 

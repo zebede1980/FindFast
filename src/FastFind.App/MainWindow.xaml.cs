@@ -72,6 +72,8 @@ public partial class MainWindow : Window
             case nameof(MainViewModel.SidebarVisible):
             case nameof(MainViewModel.PreviewVisible):
                 ApplyLayout();
+                if (e.PropertyName == nameof(MainViewModel.IsDualPane) && !ViewModel.IsDualPane)
+                    Dispatcher.BeginInvoke(() => LeftPane.CurrentView?.FocusGrid());
                 if (e.PropertyName == nameof(MainViewModel.SidebarRail)) FrostMotion.Reveal(SidebarHost);
                 if (e.PropertyName == nameof(MainViewModel.PreviewVisible)) UpdatePreview();
                 break;

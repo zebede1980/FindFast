@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -13,7 +14,16 @@ namespace FastFind.App.Controls;
 public sealed class ThumbnailImage : Image
 {
     public static readonly DependencyProperty FileProperty = DependencyProperty.Register(nameof(File), typeof(FileRow), typeof(ThumbnailImage),
-        new PropertyMetadata(null, (d, _) => ((ThumbnailImage)d).Load()));
+        new PropertyMetadata(null, (d, e) => ((ThumbnailImage)d).OnFileChanged(e)));
+
+    private void OnFileChanged(DependencyPropertyChangedEventArgs e)
+    {
+        if (e.OldValue is FileRow old) PropertyChangedEventManager.RemoveHandler(old, OnModified, nameof(FileRow.ModifiedFileTime));
+        if (e.NewValue is FileRow row) PropertyChangedEventManager.AddHandler(row, OnModified, nameof(FileRow.ModifiedFileTime));
+        Load();
+    }
+
+    private void OnModified(object? sender, PropertyChangedEventArgs e) => Load();
 
     /// <summary>The size the thumbnail is drawn at, in device-independent pixels; the request allows for the screen's scaling.</summary>
     public static readonly DependencyProperty ThumbnailSizeProperty = DependencyProperty.Register(nameof(ThumbnailSize), typeof(double), typeof(ThumbnailImage),

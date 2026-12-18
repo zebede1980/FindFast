@@ -9,6 +9,7 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using FastFind.App.Services;
 using FastFind.App.ViewModels;
+using FastFind.Core.Api;
 using FastFind.Core.Browse;
 using FastFind.Core.Search;
 
@@ -72,6 +73,7 @@ public partial class FilePaneView : UserControl
         if (e.OldValue is FileTabViewModel old)
         {
             old.PropertyChanged -= OnVmPropertyChanged;
+            old.MetadataRefreshed -= UpdateSelectionText;
             var state = _tabStates.GetOrCreateValue(old);
             state.Offset = Scroller?.VerticalOffset ?? 0;
             state.Tiles = ShowingTiles;
@@ -81,6 +83,7 @@ public partial class FilePaneView : UserControl
         if (e.NewValue is FileTabViewModel vm)
         {
             vm.PropertyChanged += OnVmPropertyChanged;
+            vm.MetadataRefreshed += UpdateSelectionText;
             ApplyViewKind(vm, carrySelection: false);
             ApplyModeColumns();
             UpdateSortGlyphs();
@@ -168,9 +171,10 @@ public partial class FilePaneView : UserControl
     private void ApplyViewKind(FileTabViewModel vm, bool carrySelection)
     {
         bool tiles = vm.ShowTiles;
-        if (tiles == ShowingTiles && (!tiles || ReferenceEquals(Tiles.ItemsSource, vm.Results))) return;
+        if (tiles == ShowingTiles && ReferenceEquals(List.ItemsSource, vm.Results)) return;
         var selected = carrySelection ? SelectedItems.OfType<FileRow>().Take(5000).ToList() : new List<FileRow>();
         bool hadFocus = List.IsKeyboardFocusWithin;
+        Grid.ItemsSource = tiles ? null : vm.Results;
         Tiles.ItemsSource = tiles ? vm.Results : null;
         Tiles.Visibility = tiles ? Visibility.Visible : Visibility.Collapsed;
         Grid.Visibility = tiles ? Visibility.Collapsed : Visibility.Visible;
@@ -509,7 +513,6 @@ public partial class FilePaneView : UserControl
         switch (e.PropertyName)
         {
             case nameof(FileTabViewModel.Results):
-                if (ShowingTiles) Tiles.ItemsSource = vm.Results;
                 OnResultsChanged(vm);
                 break;
             case nameof(FileTabViewModel.ShowTiles):
@@ -529,30 +532,43 @@ public partial class FilePaneView : UserControl
         }
     }
 
+    private bool _restoringSelection;
+
     private void OnResultsChanged(FileTabViewModel vm)
     {
+        // A binding or an early tile swap can clear selection before this handler gets to read it.
+        // Own the hand-off for both controls and capture the old rows first.
+        var results = vm.Results;
+        var list = List;
+        double offset = Scroller?.VerticalOffset ?? 0;
+        int top = TopIndex();
+        bool hadFocus = list.IsKeyboardFocusWithin;
+        var selected = vm.IsRefreshing ? SelectedItems.OfType<FileRow>().Select(row => row.FullPath).ToList() : [];
+        string? pending = vm.PendingSelectName;
+        _restoringSelection = vm.IsRefreshing;
+        try
+        {
+            list.ItemsSource = results;
+            if (pending == null && selected.Count > 0) Reselect(vm, selected, top);
+        }
+        finally { _restoringSelection = false; }
+        if (selected.Count > 0 && SelectedItems.Count != selected.Count) Main?.OnPaneSelectionChanged(this);
         UpdateEmptyState();
         UpdateSelectionText();
         // A grid forgets which column it is sorted by whenever it is handed a new list; put the arrow back once it has it.
         Dispatcher.BeginInvoke(DispatcherPriority.Loaded, UpdateSortGlyphs);
-        string? pending = vm.PendingSelectName;
         bool focusGrid = _focusGridOnResults;
         _focusGridOnResults = false;
 
         if (vm.IsRefreshing)
         {
             // A refresh should not yank the list back to the top or drop the selection.
-            double offset = Scroller?.VerticalOffset ?? 0;
-            int top = TopIndex();
-            var selectedPaths = SelectedItems.OfType<FileRow>().Take(500).Select(r => r.FullPath).ToList();
-            bool hadFocus = List.IsKeyboardFocusWithin;
             Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
             {
-                if (!ReferenceEquals(Vm, vm)) return;
+                if (Vm != vm || List != list || vm.Results != results) return;
                 UpdateSelectionText(); // the grid has swapped its rows by now, so the count reflects the new list
                 if (offset > 0) Scroller?.ScrollToVerticalOffset(offset);
-                if (pending != null && SelectByName(vm, pending)) return;
-                Reselect(vm, selectedPaths, top);
+                if (pending != null && !SelectByName(vm, pending)) Reselect(vm, selected, top);
                 if (hadFocus && !List.IsKeyboardFocusWithin) FocusGrid();
             });
             return;
@@ -560,7 +576,7 @@ public partial class FilePaneView : UserControl
 
         Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
         {
-            if (!ReferenceEquals(Vm, vm)) return;
+            if (Vm != vm || List != list || vm.Results != results) return;
             UpdateSelectionText();
             if (pending != null && SelectByName(vm, pending)) return;
             Scroller?.ScrollToVerticalOffset(0);
@@ -581,6 +597,25 @@ public partial class FilePaneView : UserControl
     {
         if (paths.Count == 0) return;
         var wanted = new HashSet<string>(paths, StringComparer.OrdinalIgnoreCase);
+        // A folder is a single local index. Look up names without materialising every row,
+        // including selected files that have moved far off screen after a size sort.
+        if (vm.Mode == ViewMode.Folder && vm.Results.Set is LocalResultSet local && vm.Results.Count > 5000)
+        {
+            var names = paths.Select(Path.GetFileName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var result = local.Result;
+            var volume = result.Volumes[0];
+            var matches = new List<int>();
+            volume.Lock.EnterReadLock();
+            try
+            {
+                for (int i = 0; i < result.Count && names.Count > 0; i++)
+                    if (names.Remove(volume.GetName(result.Hits[i].Index))) matches.Add(i);
+            }
+            finally { volume.Lock.ExitReadLock(); }
+            foreach (int i in matches)
+                if (wanted.Remove(vm.Results[i].FullPath)) SelectedItems.Add(vm.Results[i]);
+            return;
+        }
         // A folder listing is small enough to search whole; a huge result is searched around where the user was.
         int first = vm.Results.Count <= 5000 ? 0 : Math.Max(0, around - 100);
         int last = vm.Results.Count <= 5000 ? vm.Results.Count : Math.Min(vm.Results.Count, around + 400);
@@ -601,7 +636,7 @@ public partial class FilePaneView : UserControl
 
     private void OnSelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (!ReferenceEquals(sender, List)) return; // the hidden list letting go of its selection
+        if (_restoringSelection || !ReferenceEquals(sender, List)) return;
         UpdateSelectionText();
         Main?.OnPaneSelectionChanged(this);
     }

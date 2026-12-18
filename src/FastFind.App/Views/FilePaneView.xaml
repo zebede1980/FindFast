@@ -289,7 +289,7 @@
 
         <!-- Files -->
         <Grid x:Name="FileSurface" Grid.Row="4" Margin="0,8,0,0">
-            <DataGrid x:Name="Grid" ItemsSource="{Binding Results}" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False"
+            <DataGrid x:Name="Grid" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False"
                       CanUserDeleteRows="False" CanUserReorderColumns="True" CanUserResizeColumns="True" CanUserSortColumns="True"
                       HeadersVisibility="Column" GridLinesVisibility="None" RowHeight="{DynamicResource FrostRowHeight}" SelectionMode="Extended" SelectionUnit="FullRow"
                       EnableRowVirtualization="True" EnableColumnVirtualization="False"

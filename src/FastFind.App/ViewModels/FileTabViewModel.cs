@@ -45,6 +45,7 @@ public sealed class FileTabViewModel : ObservableObject, IDisposable
 
     // Live folder state. _listing is only ever replaced on the UI thread.
     private FolderListing? _listing;
+    private IReadOnlyDictionary<string, long>? _folderSizes;
     private bool _listingStale;
     private FileSystemWatcher? _watcher;
     private TimeSpan _lastLoadTime;
@@ -305,6 +306,7 @@ public sealed class FileTabViewModel : ObservableObject, IDisposable
     private void DropListing()
     {
         _listing = null;
+        _folderSizes = null;
         _listingStale = false;
         _walkIndex = null;
         _walkRoot = null;
@@ -351,6 +353,7 @@ public sealed class FileTabViewModel : ObservableObject, IDisposable
     }
 
     public ResultCollection Results { get => _results; private set => Set(ref _results, value); }
+    internal event Action? MetadataRefreshed;
     public string StatusText { get => _statusText; private set => Set(ref _statusText, value); }
     /// <summary>True while at least one row is selected (maintained by the view); enables the command bar.</summary>
     public bool HasSelection { get => _hasSelection; set => Set(ref _hasSelection, value); }
@@ -399,9 +402,9 @@ public sealed class FileTabViewModel : ObservableObject, IDisposable
     /// <summary>Re-runs the current view quietly: same query, fresh data.</summary>
     public void Refresh()
     {
-        if (!_started) return;
-        IsRefreshing = true;
-        Requery(immediate: true);
+        if (!_started || _disposed) return;
+        _debounce.Stop();
+        RunSearch(refresh: true);
     }
 
     /// <summary>Re-reads the folder from disk (F5 / Ctrl+R), discarding anything cached.</summary>
@@ -500,7 +503,7 @@ public sealed class FileTabViewModel : ObservableObject, IDisposable
     private sealed record Outcome(IResultSet Set, SearchQuery Query, ViewMode Mode, string Location, FolderListing? Listing, bool FreshListing,
         VolumeIndex? Walk, string? Error, int Total, string FreeSpace, TimeSpan LoadTime, bool Indexed);
 
-    private void RunSearch()
+    private void RunSearch(bool refresh = false)
     {
         _cts?.Cancel();
         var cts = _cts = new CancellationTokenSource();
@@ -515,9 +518,13 @@ public sealed class FileTabViewModel : ObservableObject, IDisposable
         var listing = _listing;
         var walk = _walkRoot == location ? _walkIndex : null;
         var index = _index;
-        IsSearching = true;
+        var sizes = App.Settings.ShowFolderSizes ? _folderSizes : null;
+        var starts = refresh && PendingSelectName == null && _results != ResultCollection.Empty ? _results.RefreshPages() : null;
+        int previousCount = _results.Count;
+        FileEntry[][]? pages = null;
+        IsSearching = !refresh;
 
-        Task.Run(async () =>
+        async Task<Outcome> Search()
         {
             var query = request.ToQuery();
             switch (mode)
@@ -547,11 +554,28 @@ public sealed class FileTabViewModel : ObservableObject, IDisposable
                     var sw = System.Diagnostics.Stopwatch.StartNew();
                     bool fresh = listing == null;
                     listing ??= FolderListing.Load(location, ct);
+                    if (fresh && sizes != null) listing.ApplyFolderSizes(sizes);
                     var loadTime = sw.Elapsed;
                     var result = SearchEngine.Search(new[] { listing.Index }, query, request.Sort, request.Descending, ct, foldersFirst: true);
                     return new Outcome(new LocalResultSet(result), query, mode, location, listing, fresh, null, listing.Error, listing.Count,
                         fresh ? FreeSpace(location) : "", loadTime, true);
                 }
+            }
+        }
+
+        Task.Run(async () =>
+        {
+            var outcome = await Search().ConfigureAwait(false);
+            try
+            {
+                if (starts != null && previousCount == outcome.Set.Count)
+                    pages = ResultCollection.ReadPages(outcome.Set, starts, ct);
+                return outcome;
+            }
+            catch
+            {
+                outcome.Set.Dispose();
+                throw;
             }
         }, ct).ContinueWith(t =>
         {
@@ -571,17 +595,26 @@ public sealed class FileTabViewModel : ObservableObject, IDisposable
                 EmptyText = ex?.Message ?? "";
                 return;
             }
-            Apply(t.Result, request);
+            IsRefreshing = refresh;
+            try { Apply(t.Result, request, starts, pages); }
+            finally { IsRefreshing = false; }
         }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.FromCurrentSynchronizationContext());
     }
 
     private string _freeSpace = "";
+    private (string Text, bool MatchCase, bool Regex, bool WholeWord, bool Path)? _highlightOptions;
 
-    private void Apply(Outcome o, SearchRequest request)
+    private void Apply(Outcome o, SearchRequest request, int[]? starts, FileEntry[][]? pages)
     {
-        var terms = o.Query.TextTerms().ToList();
-        NameHighlighter = new Controls.Highlighter(terms);
-        PathHighlighter = new Controls.Highlighter(terms.Where(x => x.MatchPath));
+        // Changing the highlighter rebuilds the text runs in every visible filename.
+        var options = (request.Text, request.MatchCase, request.UseRegex, request.WholeWord, request.MatchPath);
+        if (_highlightOptions != options)
+        {
+            _highlightOptions = options;
+            var terms = o.Query.TextTerms().ToList();
+            NameHighlighter = new Controls.Highlighter(terms);
+            PathHighlighter = new Controls.Highlighter(terms.Where(x => x.MatchPath));
+        }
 
         if (o.Walk != null) { _walkIndex = o.Walk; _walkRoot = o.Location; }
         if (o.Listing != null)
@@ -596,10 +629,11 @@ public sealed class FileTabViewModel : ObservableObject, IDisposable
             }
         }
 
-        var previous = _results;
-        Results = new ResultCollection(o.Set);
-        if (!ReferenceEquals(previous.Set, o.Set)) previous.Set.Dispose();
-        IsRefreshing = false;
+        var previous = _results.Set;
+        if (starts != null && pages != null && PendingSelectName == null && _results.TryRefresh(o.Set, starts, pages))
+            MetadataRefreshed?.Invoke();
+        else Results = new ResultCollection(o.Set);
+        if (!ReferenceEquals(previous, o.Set)) previous.Dispose();
         ErrorText = o.Error ?? o.Set.Error;
 
         bool narrowed = request.HasCriteria;
@@ -690,6 +724,7 @@ public sealed class FileTabViewModel : ObservableObject, IDisposable
             if (t.IsFaulted) _ = t.Exception; // observed: sizes are optional, a failed lookup just leaves the column empty
             if (_disposed || !t.IsCompletedSuccessfully || !ReferenceEquals(_listing, listing) || _listingStale) return;
             // Sizes arrive after the listing is on screen; re-run so the column fills in and a size sort is right.
+            _folderSizes = t.Result;
             if (listing.ApplyFolderSizes(t.Result)) Refresh();
         }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.FromCurrentSynchronizationContext());
     }

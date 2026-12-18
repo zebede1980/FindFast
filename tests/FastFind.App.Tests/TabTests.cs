@@ -216,6 +216,51 @@ public sealed class TabTests : IDisposable
     });
 
     [Fact]
+    public void SizeUpdatesKeepTheListAndSelectedRowAlive() => Ui.Run(async () =>
+    {
+        var index = new StubIndex { Sizes = { ["Docs"] = 100 } };
+        using var tab = Open(index, _root);
+        await Ui.WaitFor(() => tab.Results.Count == 4 && tab.Results[0].Size == 100, "initial sizes");
+        var rows = tab.Results;
+        var docs = rows[0];
+        var list = new System.Windows.Controls.ListBox { ItemsSource = rows, SelectedItem = docs };
+        var changes = new List<string?>();
+        docs.PropertyChanged += (_, e) => changes.Add(e.PropertyName);
+        int replacements = 0;
+        tab.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(tab.Results)) replacements++;
+        };
+        index.Sizes["Docs"] = 200;
+        tab.OnIndexChanged();
+        await Ui.WaitFor(() => tab.Results[0].Size == 200, "updated sizes");
+        Assert.Contains(nameof(FileRow.SizeText), changes);
+        Assert.Same(rows, tab.Results);
+        Assert.Same(docs, tab.Results[0]);
+        Assert.Same(docs, list.SelectedItem);
+        Assert.Equal(0, replacements);
+    });
+
+    [Fact]
+    public void ReloadUpdatesFileMetadataButReplacesRenamedRows() => Ui.Run(async () =>
+    {
+        using var tab = Open(new StubIndex(), _root);
+        await Ui.WaitFor(() => tab.Results.Count == 4, "the folder to load");
+        var original = tab.Results;
+        var notes = original[2];
+        File.AppendAllText(notes.FullPath, " additional text");
+        tab.Reload();
+        await Ui.WaitFor(() => tab.Results[2].Size > 10, "the new file size");
+        Assert.Same(original, tab.Results);
+        Assert.Same(notes, tab.Results[2]);
+        File.Move(notes.FullPath, Path.Combine(_root, "new.txt"));
+        tab.Reload();
+        await Ui.WaitFor(() => Names(tab).Contains("new.txt"), "the rename");
+        Assert.NotSame(original, tab.Results);
+        Assert.DoesNotContain("Notes.txt", Names(tab));
+    });
+
+    [Fact]
     public void FolderSizesFromTheIndexFillInAndSort() => Ui.Run(async () =>
     {
         var index = new StubIndex { Sizes = { ["Docs"] = 5_000_000, ["Empty"] = 0 } };
@@ -425,6 +470,29 @@ public sealed class OtherPaneTests : IDisposable
         // The index host is never started: folder views read the file system and need no index.
         return new MainViewModel(new IndexHost(new IndexSettings()), Dispatcher.CurrentDispatcher);
     }
+
+    [Fact]
+    public void ClosingOnlyTheLastRightTabCollapsesThePaneAndCanBeUndone() => Ui.Run(() =>
+    {
+        var main = Start(dualPane: true);
+        var left = main.Left.SelectedTab;
+        main.ActivePane = main.Right;
+        var extra = main.Right.AddTab(_docs);
+        main.Right.CloseTab(extra);
+        Assert.True(main.IsDualPane);
+        main.Right.CloseTab(main.Right.SelectedTab);
+        Assert.False(main.IsDualPane);
+        Assert.Empty(main.Right.Tabs);
+        Assert.Same(main.Left, main.ActivePane);
+        Assert.Same(left, main.ActiveTab);
+        main.ActivePane.ReopenClosedTab();
+        Assert.True(main.IsDualPane);
+        Assert.Equal(_empty, Assert.Single(main.Right.Tabs).Location);
+        main.Right.CloseTab(main.Right.SelectedTab);
+        main.OpenInOtherPane(main.Left, _docs, newTab: true);
+        Assert.Equal(_docs, Assert.Single(main.Right.Tabs).Location);
+        return Task.CompletedTask;
+    });
 
     [Fact]
     public void NewTabAcrossRevealsTheHiddenPaneAndKeepsExistingTabs() => Ui.Run(async () =>
