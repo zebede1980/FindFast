@@ -56,7 +56,6 @@ public static class FrostTheme
         Set("FrostWindowTintInactiveBrush", Rgb(dark ? 0x101F2D : 0xF4F7FC), 240);
         resources["FrostGlowABrush"] = Glow(accent, dark ? 42 : 22, 0, 0, .46, .87);
         resources["FrostGlowBBrush"] = Glow(Rgb(0x797FE9), dark ? 48 : 25, .92, 0, .54, .68);
-        resources["FrostCaptionShadeBrush"] = Shade(dark ? Colors.Black : Colors.White, 80);
         Set("FrostPaneBrush", Rgb(dark ? 0x111E28 : 0xFFFFFF));
         Set("FrostDialogBrush", Rgb(dark ? 0x152530 : 0xF6F8FC));
         Set("FrostTextSecondaryBrush", Rgb(dark ? 0xC0D0D9 : 0x42536D));
@@ -115,7 +114,6 @@ public static class FrostTheme
         ApplyAccent(resources, highlight, SystemColors.HighlightTextColor, text);
         resources["FrostWarningBrush"] = SystemColors.WindowTextBrush;
         resources["FrostDialogBrush"] = SystemColors.WindowBrush;
-        Set("FrostCaptionShadeBrush", highlight, 0);
         Set("FrostGlowABrush", highlight, 0);
         Set("FrostGlowBBrush", highlight, 0);
     }
@@ -129,17 +127,6 @@ public static class FrostTheme
     }
 
     private static Color WithAlpha(Color colour, double alpha) => Color.FromArgb((byte)Math.Clamp(Math.Round(alpha), 0, 255), colour.R, colour.G, colour.B);
-
-    /// <summary>Clear at the left, reaching full strength a quarter of the way across and staying there.</summary>
-    private static LinearGradientBrush Shade(Color colour, double alpha)
-    {
-        var brush = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, 0) };
-        brush.GradientStops.Add(new GradientStop(WithAlpha(colour, 0), 0));
-        brush.GradientStops.Add(new GradientStop(WithAlpha(colour, alpha), 0.25));
-        brush.GradientStops.Add(new GradientStop(WithAlpha(colour, alpha), 1));
-        brush.Freeze();
-        return brush;
-    }
 
     /// <summary>
     /// A pool of coloured light: brightest at its centre and gone at its edge. The centre and size are fractions of

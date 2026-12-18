@@ -48,7 +48,7 @@ public partial class DuplicatesWindow : Window
     {
         _settingUp = true;
         InitializeComponent();
-        GlassChrome.Attach(this, RootGrid, Aurora, CaptionSpacer, captionHeight: 62); // the header doubles as the title bar
+        GlassChrome.Attach(this, RootGrid, Aurora, WindowButtons, captionHeight: 62); // the header doubles as the title bar
         _folder = folder;
         Title = $"Duplicate files - {folder}";
         TitleText.Text = folder;

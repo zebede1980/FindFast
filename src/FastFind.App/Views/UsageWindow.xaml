@@ -1,5 +1,6 @@
 <Window Style="{DynamicResource FrostWindow}" x:Class="FastFind.App.Views.UsageWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:caption="clr-namespace:FastFind.App.Controls"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:map="clr-namespace:FastFind.App.Treemap"
         Title="Disk usage" Width="1280" Height="860" MinWidth="760" MinHeight="520" WindowStartupLocation="CenterScreen"
@@ -102,8 +103,7 @@
         </Grid.RowDefinitions>
         <ContentControl x:Name="Aurora" Grid.RowSpan="5" Style="{StaticResource AuroraLayer}" />
 
-        <!-- Header: what is being measured and what it came to. It is also the title bar: drag the window by it. Windows
-             draws minimise, maximise and close at the right; CaptionSpacer keeps that corner clear. -->
+        <!-- Header: what is being measured and what it came to. It is also the title bar: drag the window by it. -->
         <Grid Margin="16,12,0,10">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
@@ -134,7 +134,7 @@
                 <Button x:Name="RefreshButton" Style="{StaticResource IconButton}" Content="&#xE72C;" Margin="8,0,0,0" Click="OnRefreshClick"
                         WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="Measure again (F5)" AutomationProperties.Name="Measure again" />
             </StackPanel>
-            <Border x:Name="CaptionSpacer" Grid.Column="3" Width="150" />
+            <caption:CaptionButtons x:Name="WindowButtons" Grid.Column="3" />
         </Grid>
 
         <!-- Body: the folder tree above the map on the left; on the right, at full height, the file types, applications and clean-up lists -->

@@ -18,7 +18,7 @@ public partial class MainWindow
 
     private void InitializeChrome()
     {
-        _chrome = GlassChrome.Attach(this, RootGrid, Aurora, CaptionSpacer, TitleBarHeight);
+        _chrome = GlassChrome.Attach(this, RootGrid, Aurora, WindowButtons, TitleBarHeight);
         _chrome.Changed += OnChromeChanged;
         TitleRight.SizeChanged += (_, _) => CentreJumpBox();
         OnChromeChanged();

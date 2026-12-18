@@ -5,18 +5,18 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Shell;
 using System.Windows.Threading;
+using FastFind.App.Controls;
 
 namespace FastFind.App.Services;
 
 /// <summary>
 /// The glass look for one window: the blurred desktop behind it, the tint and coloured light laid over that, and a
-/// title bar the window draws itself so its own controls can sit there. Windows still draws minimise, maximise and
-/// close (so snapping and the maximise button's layout menu keep working); this only keeps their corner clear.
+/// title bar the window draws itself so its own controls can sit there. The shared caption buttons stay visible over any wallpaper.
 /// The main window, the disk usage window and the duplicates window each attach one.
 /// </summary>
 public sealed class GlassChrome
 {
-    private const int DWMWA_CAPTION_BUTTON_BOUNDS = 5, DWMWA_SYSTEMBACKDROP_TYPE = 38;
+    private const int DWMWA_SYSTEMBACKDROP_TYPE = 38;
     private const int DWMSBT_TRANSIENTWINDOW = 3; // acrylic: the desktop behind the window, blurred
 
     [StructLayout(LayoutKind.Sequential)]
@@ -30,9 +30,6 @@ public sealed class GlassChrome
 
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
-
-    [DllImport("dwmapi.dll")]
-    private static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out RECT value, int size);
 
     [DllImport("user32.dll")]
     private static extern bool GetClientRect(IntPtr hwnd, out RECT rect);
@@ -52,19 +49,8 @@ public sealed class GlassChrome
     private readonly Window _window;
     private readonly Panel _root;
     private readonly UIElement? _light;
-    private readonly FrameworkElement? _captionSpacer;
+    private readonly CaptionButtons _buttons;
     private readonly double _captionHeight;
-
-    /// <summary>
-    /// A soft shade behind minimise, maximise and close. Windows draws them in thin light glyphs, which vanish over a
-    /// bright wallpaper or a pool of coloured light showing through the glass; the shade keeps them readable.
-    /// </summary>
-    private readonly Border _buttonShade = new()
-    {
-        HorizontalAlignment = HorizontalAlignment.Right,
-        VerticalAlignment = VerticalAlignment.Top,
-        IsHitTestVisible = false,
-    };
 
     /// <summary>
     /// Glass needs Windows 11 22H2 or later, and is not used with a high-contrast theme (Windows draws no glass then,
@@ -75,31 +61,27 @@ public sealed class GlassChrome
     /// <summary>True while this window is drawing its own title bar on glass.</summary>
     public bool IsGlass { get; private set; }
 
-    /// <summary>Raised when glass has been switched on or off, or the room for Windows' own buttons has been measured again.</summary>
+    /// <summary>Raised when glass has been switched on or off, or the frame margins change.</summary>
     public event Action? Changed;
 
     /// <summary>Gives a window the glass look.</summary>
     /// <param name="root">The panel that fills the window; it carries the tint, and is pulled in from the edges when maximised.</param>
     /// <param name="light">The coloured light behind the content, dimmed while the window is in the background.</param>
-    /// <param name="captionSpacer">An element at the right of the title bar, kept as wide as Windows' own three buttons.</param>
+    /// <param name="buttons">The caption controls used with the glass frame.</param>
     /// <param name="captionHeight">How much of the top of the window can be dragged like a title bar.</param>
-    public static GlassChrome Attach(Window window, Panel root, UIElement? light, FrameworkElement? captionSpacer, double captionHeight)
-        => new(window, root, light, captionSpacer, captionHeight);
+    public static GlassChrome Attach(Window window, Panel root, UIElement? light, CaptionButtons buttons, double captionHeight)
+        => new(window, root, light, buttons, captionHeight);
 
-    private GlassChrome(Window window, Panel root, UIElement? light, FrameworkElement? captionSpacer, double captionHeight)
+    private GlassChrome(Window window, Panel root, UIElement? light, CaptionButtons buttons, double captionHeight)
     {
         _window = window;
         _root = root;
         _light = light;
-        _captionSpacer = captionSpacer;
+        _buttons = buttons;
         _captionHeight = captionHeight;
         Attached.Add(this);
 
-        _buttonShade.SetResourceReference(Border.BackgroundProperty, "FrostCaptionShadeBrush");
-        Grid.SetRowSpan(_buttonShade, int.MaxValue);
-        Grid.SetColumnSpan(_buttonShade, int.MaxValue);
-        root.Children.Add(_buttonShade);
-
+        buttons.Attach(window);
         Apply();
         window.SourceInitialized += (_, _) => Apply();
         window.StateChanged += (_, _) => window.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, UpdateEdges);
@@ -122,6 +104,7 @@ public sealed class GlassChrome
     public void Apply()
     {
         bool glass = Available;
+        _buttons.Visibility = glass ? Visibility.Visible : Visibility.Collapsed;
         bool hasChrome = WindowChrome.GetWindowChrome(_window) != null;
         if (glass != IsGlass || hasChrome != glass)
         {
@@ -133,7 +116,7 @@ public sealed class GlassChrome
                     GlassFrameThickness = new Thickness(-1), // the backdrop runs under the whole window, title bar included
                     ResizeBorderThickness = new Thickness(6),
                     CornerRadius = new CornerRadius(0),
-                    UseAeroCaptionButtons = true,
+                    UseAeroCaptionButtons = false,
                 }
                 : null);
         }
@@ -161,7 +144,7 @@ public sealed class GlassChrome
     }
 
     /// <summary>
-    /// Keeps the title bar out of the way of the buttons Windows draws, and keeps everything on screen when maximised
+    /// Keeps everything on screen when maximised
     /// (a maximised window without the ordinary frame hangs over the edges of the monitor by the width of that frame).
     /// </summary>
     private void UpdateEdges()
@@ -172,8 +155,6 @@ public sealed class GlassChrome
         if (!IsGlass || !GetClientRect(hwnd, out RECT client))
         {
             _root.Margin = default;
-            if (_captionSpacer != null) _captionSpacer.Width = 0;
-            _buttonShade.Visibility = Visibility.Collapsed;
             Changed?.Invoke();
             return;
         }
@@ -194,18 +175,6 @@ public sealed class GlassChrome
         _root.Margin = new Thickness(left / scale, top / scale, right / scale, bottom / scale);
         if (WindowChrome.GetWindowChrome(_window) is { } chrome) chrome.CaptionHeight = _captionHeight + top / scale;
 
-        // Where Windows has put minimise, maximise and close, measured from the window's left edge.
-        double room = 150, buttonHeight = 32;
-        if (DwmGetWindowAttribute(hwnd, DWMWA_CAPTION_BUTTON_BOUNDS, out RECT buttons, Marshal.SizeOf<RECT>()) == 0 && buttons.Right > buttons.Left)
-        {
-            room = (client.Right - right - buttons.Left) / scale;
-            buttonHeight = (buttons.Bottom - top) / scale;
-        }
-        if (_captionSpacer != null) _captionSpacer.Width = Math.Max(0, room + 4);
-        // A little wider than the buttons, because the shade fades in from its left edge.
-        _buttonShade.Width = Math.Max(0, room * 1.3);
-        _buttonShade.Height = Math.Max(0, buttonHeight);
-        _buttonShade.Visibility = Visibility.Visible;
         Changed?.Invoke();
     }
 }
