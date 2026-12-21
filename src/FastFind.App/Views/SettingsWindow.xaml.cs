@@ -29,6 +29,7 @@ public partial class SettingsWindow : Window
         ConfirmRecycleBox.IsChecked = s.ConfirmRecycle;
         RemovableBox.IsChecked = s.IncludeRemovable;
         NetworkBox.IsChecked = s.IncludeNetwork;
+        DailyHistoryBox.IsChecked = s.DailyHistory;
         TrayBox.IsChecked = s.MinimizeToTray;
         HotkeyBox.Text = s.Hotkey;
         SingleInstanceBox.IsChecked = s.SingleInstance;
@@ -127,6 +128,7 @@ public partial class SettingsWindow : Window
         s.ConfirmRecycle = ConfirmRecycleBox.IsChecked == true;
         s.IncludeRemovable = RemovableBox.IsChecked == true;
         s.IncludeNetwork = NetworkBox.IsChecked == true;
+        s.DailyHistory = DailyHistoryBox.IsChecked == true;
         s.MinimizeToTray = TrayBox.IsChecked == true;
         s.SingleInstance = SingleInstanceBox.IsChecked == true;
         s.Save();

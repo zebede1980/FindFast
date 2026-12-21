@@ -20,31 +20,44 @@ public static class SizeTreeLoader
     /// </summary>
     public static async Task<SizeTree?> FromIndexAsync(IIndexService index, string folder, IProgress<SizeTreeProgress>? progress = null, CancellationToken ct = default)
     {
-        // Sorted by path so each folder's entries arrive together: far less to send, and one folder lookup per run of rows.
-        var request = new SearchRequest { ScopeFolder = folder, ScopeRecursive = true, Sort = SortField.Path };
-        using var set = await index.SearchAsync(request, ct).ConfigureAwait(false);
+        using var set = await index.SearchAsync(Everything(folder), ct).ConfigureAwait(false);
+        return await Task.Run(() => Read(set, folder, progress, ct), ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The same as <see cref="FromIndexAsync"/>, but the work stays on the calling thread, so a background job that has
+    /// lowered its own priority keeps it.
+    /// </summary>
+    public static SizeTree? FromIndex(IIndexService index, string folder, CancellationToken ct = default)
+    {
+        using var set = index.SearchAsync(Everything(folder), ct).GetAwaiter().GetResult();
+        return Read(set, folder, null, ct);
+    }
+
+    // Sorted by path so each folder's entries arrive together: far less to send, and one folder lookup per run of rows.
+    private static SearchRequest Everything(string folder) => new() { ScopeFolder = folder, ScopeRecursive = true, Sort = SortField.Path };
+
+    private static SizeTree? Read(IResultSet set, string folder, IProgress<SizeTreeProgress>? progress, CancellationToken ct)
+    {
         if (set.Error != null || set.Count == 0) return null;
         int total = set.Count;
-        return await Task.Run(() =>
+        var builder = new SizeTree.Builder(folder).RememberRoot();
+        for (int offset = 0; offset < total; offset += PageSize)
         {
-            var builder = new SizeTree.Builder(folder).RememberRoot();
-            for (int offset = 0; offset < total; offset += PageSize)
+            ct.ThrowIfCancellationRequested();
+            var rows = set.GetRows(offset, PageSize);
+            int live = 0;
+            foreach (var row in rows)
             {
-                ct.ThrowIfCancellationRequested();
-                var rows = set.GetRows(offset, PageSize);
-                int live = 0;
-                foreach (var row in rows)
-                {
-                    if (row.Name == null) continue;
-                    live++;
-                    builder.AddEntry(row.Name, row.Directory, row.Size, row.ModifiedFileTime, row.Attributes);
-                }
-                // A page of nothing but gaps means the result has gone (the service restarted, say), not that files were deleted.
-                if (live == 0 && rows.Length > 0) return null;
-                progress?.Report(new SizeTreeProgress(Math.Min(total, offset + rows.Length), total));
+                if (row.Name == null) continue;
+                live++;
+                builder.AddEntry(row.Name, row.Directory, row.Size, row.ModifiedFileTime, row.Attributes);
             }
-            return builder.Count == 0 ? null : builder.Build();
-        }, ct).ConfigureAwait(false);
+            // A page of nothing but gaps means the result has gone (the service restarted, say), not that files were deleted.
+            if (live == 0 && rows.Length > 0) return null;
+            progress?.Report(new SizeTreeProgress(Math.Min(total, offset + rows.Length), total));
+        }
+        return builder.Count == 0 ? null : builder.Build();
     }
 
     private readonly record struct Found(string Name, bool IsDirectory, long Size, long Modified, FileAttributes Attributes);

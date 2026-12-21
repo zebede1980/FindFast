@@ -23,9 +23,12 @@ public sealed partial class DiskHistory(string directory, SizeTree tree)
     internal static bool Recorded(string directory, HistoryLocation location, DateTime day)
     {
         string folder = Folder(directory, location.Root, location.Identity);
-        string name = day.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) + ".gz";
-        return File.Exists(Path.Combine(folder, name)) && File.Exists(Path.Combine(folder, "Files", name));
+        return File.Exists(Path.Combine(folder, Name(day))) && File.Exists(Path.Combine(folder, "Files", Name(day)));
     }
+
+    private static string Name(DateTime day) => day.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) + ".gz";
+    public bool HasFolders(DateTime day) => File.Exists(Path.Combine(_folder, Name(day)));
+    public bool HasFiles(DateTime day) => File.Exists(Path.Combine(FileDirectory, Name(day)));
 
     private static Dictionary<string, FolderTotal> ReadTree(SizeTree source, CancellationToken ct)
     {

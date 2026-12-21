@@ -196,12 +196,11 @@ public partial class AnalysisWindow : Window
         w.Options.Children.Insert(1, new TextBlock { Text = "→", VerticalAlignment = VerticalAlignment.Center });
         w.Options.Children.Insert(2, until);
         var files = w.Choice("What changed?", showFiles);
-        var locations = App.Settings.HistoryLocations;
-        bool Same(HistoryLocation l) => l.Root.Equals(root, StringComparison.OrdinalIgnoreCase);
-        var tracked = locations.FirstOrDefault(Same);
+        var tracked = HistoryTracking.Planned(App.Settings, App.Index.Volumes).FirstOrDefault(l => l.IsAt(root));
         var daily = w.Choice("Record daily", tracked != null);
-        var keep = new ComboBox { ItemsSource = new[] { 7, 30, 90, 180, 365 }, SelectedItem = tracked?.Days ?? 30,
-            Width = 90, ToolTip = "Days of history to keep" };
+        bool drive = HistoryLocation.IsWholeDrive(root);
+        var keep = new ComboBox { ItemsSource = new[] { 7, 30, 90, 180, 365 }, SelectedItem = tracked?.Days ?? (drive ? HistoryTracking.DriveDays : 30),
+            Width = 90, ToolTip = "Days of history to keep while recording daily." + (drive ? " A whole drive's file lists are kept for a week at most, because they are large." : "") };
         w.Options.Children.Add(keep);
         w.Options.Children.Add(new TextBlock { Text = "  days", VerticalAlignment = VerticalAlignment.Center });
         string? baseline = null;
@@ -213,22 +212,24 @@ public partial class AnalysisWindow : Window
             var current = tree ?? await Task.Run(() => HistoryTracking.Measure(App.Index, root, ct), ct);
             var date = tree == null ? DateTime.Now : measured;
             if (automatic && current.RootIdentity.Length == 0) throw new IOException("Cannot verify this folder for daily tracking.");
-            if (tracked != null && tracked.Identity != current.RootIdentity && automatic)
+            if (tracked is { Identity.Length: > 0 } && tracked.Identity != current.RootIdentity && automatic)
                 throw new IOException("This location was replaced. Disable daily tracking first.");
-            var history = new DiskHistory(DiskHistory.Storage, current);
-            var paths = await Task.Run(() =>
+            if (automatic ? tracked?.Days != retention : tracked != null)
             {
-                var folders = history.Record(date, ct, retention);
-                var individual = detail || automatic ? history.RecordFiles(date, ct, retention) : [];
-                return detail ? individual : folders;
-            }, ct);
-            if (automatic || tracked != null)
-            {
-                locations.RemoveAll(Same);
-                tracked = automatic ? new(root, current.RootIdentity, retention) : null;
-                if (tracked != null) locations.Add(tracked);
+                tracked = HistoryTracking.SetDaily(App.Settings, App.Index.Volumes, root, current.RootIdentity, automatic ? retention : null);
                 App.Settings.Save();
             }
+            var history = new DiskHistory(DiskHistory.Storage, current);
+            bool first = false;
+            var paths = await Task.Run(() =>
+            {
+                // Only daily recording clears out old days: looking at a location that is no longer recorded must not delete its history.
+                int limit = tracked?.Days ?? 365, fileLimit = tracked?.FileDays ?? 365;
+                first = !(detail ? history.HasFiles(date) : history.HasFolders(date));
+                var folders = history.Record(date, ct, limit);
+                var individual = detail || automatic ? history.RecordFiles(date, ct, fileLimit) : [];
+                return detail ? individual : folders;
+            }, ct);
             var dates = paths.Select(Path.GetFileNameWithoutExtension).ToArray();
             baseline = days.SelectedItem as string ?? baseline;
             days.ItemsSource = dates;
@@ -246,11 +247,13 @@ public partial class AnalysisWindow : Window
             w.Column("Now (bytes)", "Now", 125, "N0");
             w.Column("Delta (bytes)", "Delta", 130, "+#,0;-#,0;0");
             string summary;
+            int found;
             if (detail)
             {
                 w.Column("Previous path", "Previous");
                 var changes = await Task.Run(() => history.Changes(file, ct, end), ct);
                 w.Grid.ItemsSource = changes;
+                found = changes.Count;
                 summary = string.Join(" · ", changes.GroupBy(c => c.State).Select(g => $"{g.Key} {g.Count():N0}"));
                 summary += $" · Net {changes.Sum(c => c.Delta):+#,0;-#,0;0} bytes · Possible moves match size and date only";
             }
@@ -259,10 +262,15 @@ public partial class AnalysisWindow : Window
                 w.Column("Δ files", "FileChange", 85, "+#,0;-#,0;0");
                 var changes = await Task.Run(() => history.Compare(file, ct, end), ct);
                 w.Grid.ItemsSource = changes;
+                found = changes.Count;
                 summary = $"{changes.Count:N0} changed folders · Parent totals include descendants";
             }
-            w.Summary.Text = $"{days.SelectedItem} → {until.SelectedItem} · {summary}\n" +
-                (automatic ? "Daily recording enabled while FastFind runs" : "Manual recording") + " · Press Compare to apply settings";
+            // One snapshot and no changes says nothing about earlier days, so it must not read like "nothing was deleted".
+            string outcome = paths.Length == 1 && found == 0
+                ? OnlySnapshot(first, File.GetLastWriteTime(file), fromMap: tree != null)
+                : $"{days.SelectedItem} → {until.SelectedItem} · {summary}";
+            w.Summary.Text = outcome + "\n" +
+                (automatic ? "Recorded daily while FastFind runs" : "Not recorded daily. Tick Record daily to have a \"before\" ready next time") + " · Press Compare to apply settings";
         });
         files.Click += (_, _) => Start();
         daily.Click += (_, _) => Start();
@@ -270,6 +278,13 @@ public partial class AnalysisWindow : Window
         w.Run.Click += (_, _) => Start();
         if (tree == null) w.Show(); else w.ShowDialog();
     }
+
+    /// <summary>What to say when the only snapshot there is matches the disk: that there is no "before" yet, not that nothing ever changed.</summary>
+    internal static string OnlySnapshot(bool justSaved, DateTime saved, bool fromMap)
+        => justSaved
+            ? "First snapshot saved just now, so there is nothing earlier to compare with. Anything deleted before this cannot be shown."
+            : $"Nothing has changed since the only snapshot, saved {saved:d MMM} at {saved:HH:mm}. Anything deleted before that cannot be shown."
+              + (fromMap ? " Refresh the disk map to measure again." : "");
 
     public static void Activity(MainWindow owner, string root)
     {

@@ -7,6 +7,7 @@ using FastFind.App.Services;
 using FastFind.App.ViewModels;
 using FastFind.App.Views;
 using FastFind.Core.Api;
+using FastFind.Core.Indexing;
 using FastFind.Core.Usage;
 using Xunit;
 
@@ -79,21 +80,96 @@ public sealed class ToolTests : IDisposable
     }
 
     [Fact]
-    public async Task DailyCaptureOnlyRunsOnceAndRejectsReplacedLocation()
+    public void DailyCaptureOnlyRunsOnceAndRejectsReplacedLocation()
     {
         var data = Write("example", "abc");
         var index = new StubIndex();
         var today = DateTime.Today;
         var tracked = new HistoryLocation(Root, FastFind.Core.Browse.PathUtil.FolderIdentity(Root), 30);
-        await HistoryTracking.Capture(index, _temp, tracked, today, default);
+        Assert.True(HistoryTracking.Capture(index, _temp, tracked, today, default));
         Assert.True(DiskHistory.Recorded(_temp, tracked, today));
         File.AppendAllText(data, "def");
-        await HistoryTracking.Capture(index, _temp, tracked, today, default);
+        Assert.False(HistoryTracking.Capture(index, _temp, tracked, today, default));
         var history = new DiskHistory(_temp, SizeTreeLoader.FromDisk(Root));
         var folders = history.Record(today.AddDays(1), default);
         Assert.Equal(3, Assert.Single(history.Compare(folders[1], default, folders[0])).Delta);
-        await Assert.ThrowsAsync<IOException>(() => HistoryTracking.Capture(index, _temp,
+        Assert.Throws<IOException>(() => HistoryTracking.Capture(index, _temp,
             tracked with { Identity = "another volume" }, today.AddDays(1), default));
+    }
+
+    private static VolumeInfo Volume(string root, bool network = false, VolumeStatus status = VolumeStatus.Ready, string progress = "")
+        => new() { Root = root, IsNetwork = network, Status = status, ProgressText = progress };
+
+    [Fact]
+    public void IndexedLocalDrivesAreRecordedWithoutBeingAsked()
+    {
+        var settings = new Settings { HistoryLocations = [new(@"D:\", "id", 30), new(@"C:\work", "id", 180)] };
+        VolumeInfo[] volumes = [Volume(@"C:\"), Volume(@"d:\"), Volume(@"E:\", status: VolumeStatus.Indexing), Volume(@"\\nas\share", network: true)];
+
+        var plan = HistoryTracking.Planned(settings, volumes);
+        Assert.Equal(new[] { @"D:\", @"C:\work", @"C:\" }, plan.Select(p => p.Root));
+        Assert.Equal((90, 7), (plan[2].Days, plan[2].FileDays));
+        Assert.Equal((30, 7), (plan[0].Days, plan[0].FileDays));
+        Assert.Equal((180, 180), (plan[1].Days, plan[1].FileDays));
+
+        settings.DailyHistory = false;
+        Assert.Equal(settings.HistoryLocations, HistoryTracking.Planned(settings, volumes));
+    }
+
+    [Fact]
+    public void ADriveCanBeLeftOutAndPutBack()
+    {
+        var settings = new Settings();
+        VolumeInfo[] volumes = [Volume(@"C:\"), Volume(@"E:\")];
+
+        Assert.Null(HistoryTracking.SetDaily(settings, volumes, @"e:\", "id", null));
+        Assert.Equal(@"C:\", Assert.Single(HistoryTracking.Planned(settings, volumes)).Root);
+
+        // Asking for the usual retention returns it to the automatic ones rather than pinning it.
+        Assert.Equal(90, HistoryTracking.SetDaily(settings, volumes, @"E:\", "id", 90)!.Days);
+        Assert.Empty(settings.HistorySkipped);
+        Assert.Empty(settings.HistoryLocations);
+
+        HistoryTracking.SetDaily(settings, volumes, @"E:\", "id", 365);
+        Assert.Equal(365, HistoryTracking.Planned(settings, volumes).Single(p => p.Root == @"E:\").Days);
+
+        // Stopping a drive that has its own retention must not let it slip back in as an automatic one.
+        HistoryTracking.SetDaily(settings, volumes, @"E:\", "id", null);
+        Assert.Equal(@"C:\", Assert.Single(HistoryTracking.Planned(settings, volumes)).Root);
+
+        // A folder that is not a drive is simply forgotten.
+        HistoryTracking.SetDaily(settings, volumes, @"C:\work", "id", 30);
+        HistoryTracking.SetDaily(settings, volumes, @"C:\work", "id", null);
+        Assert.Empty(settings.HistoryLocations);
+        Assert.Equal(@"E:\", Assert.Single(settings.HistorySkipped));
+    }
+
+    [Fact]
+    public void ScheduledCaptureNeverSavesAHalfReadDrive()
+    {
+        string drive = Path.GetPathRoot(_temp)!;
+        var location = new HistoryLocation(drive, "", 90);
+        string storage = Path.Combine(_temp, "saved");
+        foreach (var volume in new[]
+        {
+            Volume(drive, progress: "Cached; refreshing"),   // yesterday's cache, still being brought up to date
+            Volume(drive, status: VolumeStatus.Indexing),
+            Volume(drive),                                   // ready, but the index does not answer: must not walk the disk instead
+        })
+        {
+            var index = new StubIndex { Volumes = [volume] };
+            Assert.Throws<IOException>(() => HistoryTracking.Capture(index, storage, location, DateTime.Today, default));
+        }
+        Assert.False(Directory.Exists(storage));
+    }
+
+    [Fact]
+    public void ALoneSnapshotIsNotReportedAsNothingChanged()
+    {
+        var saved = new DateTime(2026, 12, 21, 17, 42, 0);
+        Assert.Contains("nothing earlier to compare with", AnalysisWindow.OnlySnapshot(true, saved, fromMap: true));
+        Assert.Contains("17:42", AnalysisWindow.OnlySnapshot(false, saved, fromMap: false));
+        Assert.Contains("Refresh the disk map", AnalysisWindow.OnlySnapshot(false, saved, fromMap: true));
     }
 
     [Fact]
@@ -133,6 +209,7 @@ public sealed class ToolTests : IDisposable
         Assert.Equal(file, Assert.Single(Assert.Single(saved.Collections).Paths));
         Assert.Equal(160, saved.ThumbnailPixels);
         Assert.Equal(90, Assert.Single(saved.HistoryLocations).Days);
+        Assert.True(saved.DailyHistory);
     }
 
     private static object? Preview(string path)

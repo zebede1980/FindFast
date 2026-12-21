@@ -238,8 +238,13 @@ public class UsageTests
         Assert.Equal(new[] { "photo.jpg", "Documents", "cloud.mp4" }, ChildNames(part, SizeTree.Root));
         Assert.Equal(@"C:\Users\joe\Documents\a.txt", part.GetPath(part.Find(@"C:\Users\joe\Documents\a.txt")));
 
+        // The quiet version used by background jobs measures the same thing.
+        var quiet = SizeTreeLoader.FromIndex(service, @"C:\")!;
+        Assert.Equal((whole.Count, whole.Size(SizeTree.Root), whole.FileCount(SizeTree.Root)), (quiet.Count, quiet.Size(SizeTree.Root), quiet.FileCount(SizeTree.Root)));
+
         // Nothing indexed there: the caller is told to read the disk instead.
         Assert.Null(await SizeTreeLoader.FromIndexAsync(service, @"C:\nowhere"));
+        Assert.Null(SizeTreeLoader.FromIndex(service, @"C:\nowhere"));
     }
 
     private sealed class SyncProgress : IProgress<SizeTreeProgress>

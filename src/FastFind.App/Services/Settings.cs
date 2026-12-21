@@ -7,6 +7,11 @@ namespace FastFind.App.Services;
 
 public sealed class Settings
 {
+    /// <summary>Record a disk history snapshot of every indexed local drive once a day. See <see cref="HistoryTracking.Planned"/>.</summary>
+    public bool DailyHistory { get; set; } = true;
+    /// <summary>Drives the user has told <see cref="DailyHistory"/> to leave out.</summary>
+    public List<string> HistorySkipped { get; set; } = new();
+    /// <summary>Folders, and drives with their own retention, that the user asked to record daily.</summary>
     public List<HistoryLocation> HistoryLocations { get; set; } = new();
     public List<FileCollection> Collections { get; set; } = new();
     public int ThumbnailPixels { get; set; } = 112;

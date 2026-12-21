@@ -1,14 +1,29 @@
+using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
+using System.Text.Json.Serialization;
 using System.Windows.Threading;
 using FastFind.Core;
 using FastFind.Core.Api;
 using FastFind.Core.Browse;
+using FastFind.Core.Indexing;
 using FastFind.Core.Usage;
 
 namespace FastFind.App.Services;
 
-public sealed record HistoryLocation(string Root, string Identity, int Days);
+/// <summary>Somewhere recorded daily. <see cref="Identity"/> is empty for a drive recorded automatically: it is looked up when the snapshot is taken.</summary>
+public sealed record HistoryLocation(string Root, string Identity, int Days)
+{
+    /// <summary>
+    /// How long file lists are kept. For a whole drive they are several times the size of the folder totals (tens of
+    /// megabytes a day for a full C:), so they only go back a week; a folder keeps both for as long as was asked.
+    /// </summary>
+    [JsonIgnore]
+    public int FileDays => IsWholeDrive(Root) ? Math.Min(Days, 7) : Days;
+
+    public static bool IsWholeDrive(string root) => string.Equals(Path.GetPathRoot(root), root, StringComparison.OrdinalIgnoreCase);
+    public bool IsAt(string root) => Root.Equals(root, StringComparison.OrdinalIgnoreCase);
+}
 public sealed record FileChange(string Path, string State, long? Before, long? Now, string? Previous = null)
 {
     public long Delta => (Now ?? 0) - (Before ?? 0);
@@ -98,10 +113,17 @@ public sealed partial class DiskHistory
     }
 }
 
-/// <summary>Only track explicitly enrolled roots while the desktop app is running, including in the tray.</summary>
+/// <summary>
+/// Takes the day's first snapshot of each indexed local drive, and of anything else the user asked for, while the
+/// desktop app is running, including in the tray. Without this there would be no "before" to compare with until
+/// somebody happened to open the history.
+/// </summary>
 internal sealed class HistoryTracking : IDisposable
 {
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(30) };
+    /// <summary>How long an automatically recorded drive keeps its folder totals.</summary>
+    internal const int DriveDays = 90;
+
     private readonly CancellationTokenSource _stop = new();
     private readonly Dictionary<HistoryLocation, DateTime> _saved = new();
     private bool _running;
@@ -118,15 +140,16 @@ internal sealed class HistoryTracking : IDisposable
         _running = true;
         _timer.Interval = TimeSpan.FromMinutes(10);
         var ct = _stop.Token;
+        bool recorded = false;
         try
         {
-            foreach (var location in App.Settings.HistoryLocations.ToArray())
+            foreach (var location in Planned(App.Settings, App.Index.Volumes))
             {
                 var today = DateTime.Today;
                 if (_saved.GetValueOrDefault(location) == today || ct.IsCancellationRequested) continue;
                 try
                 {
-                    await Task.Run(() => Capture(App.Index, DiskHistory.Storage, location, today, ct), ct);
+                    recorded |= await RunQuietly(() => Capture(App.Index, DiskHistory.Storage, location, today, ct));
                     _saved[location] = today;
                 }
                 catch (OperationCanceledException) { return; }
@@ -134,32 +157,100 @@ internal sealed class HistoryTracking : IDisposable
             }
         }
         finally { _running = false; }
+        // Measuring a big drive takes a few hundred megabytes for a moment. FastFind may now sit in the tray for hours, so
+        // hand it back. Only a blocking collection does (a pause of some milliseconds); a background one keeps most of it.
+        if (recorded) _ = Task.Run(() => GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true));
     }
 
-    internal static async Task Capture(IIndexService index, string storage, HistoryLocation location, DateTime day, CancellationToken ct)
+    /// <summary>Everything to record today: what the user asked for by name, then every other indexed local drive unless they have left it out.</summary>
+    internal static List<HistoryLocation> Planned(Settings settings, IReadOnlyList<VolumeInfo> volumes)
     {
-        if (DiskHistory.Recorded(storage, location, day)) return;
-        if (location.Identity.Length == 0 || PathUtil.FolderIdentity(location.Root) != location.Identity)
+        var plan = settings.HistoryLocations.ToList();
+        if (settings.DailyHistory)
+            plan.AddRange(volumes
+                .Where(v => v is { Status: VolumeStatus.Ready, IsNetwork: false } && !plan.Any(p => p.IsAt(v.Root))
+                            && !settings.HistorySkipped.Contains(v.Root, StringComparer.OrdinalIgnoreCase))
+                .Select(v => new HistoryLocation(v.Root, "", DriveDays)));
+        return plan;
+    }
+
+    /// <summary>
+    /// Records <paramref name="root"/> daily from now on, or stops when <paramref name="days"/> is null. A drive goes back
+    /// to being recorded automatically when that is what was asked for, and is remembered as left out when stopped.
+    /// Returns what will be recorded, or null.
+    /// </summary>
+    internal static HistoryLocation? SetDaily(Settings settings, IReadOnlyList<VolumeInfo> volumes, string root, string identity, int? days)
+    {
+        settings.HistoryLocations.RemoveAll(l => l.IsAt(root));
+        settings.HistorySkipped.RemoveAll(r => r.Equals(root, StringComparison.OrdinalIgnoreCase));
+        var automatic = Planned(settings, volumes).FirstOrDefault(l => l.IsAt(root));
+        if (days is not { } wanted)
+        {
+            if (automatic != null) settings.HistorySkipped.Add(automatic.Root);
+            return null;
+        }
+        if (automatic?.Days == wanted) return automatic;
+        var chosen = new HistoryLocation(root, identity, wanted);
+        settings.HistoryLocations.Add(chosen);
+        return chosen;
+    }
+
+    /// <summary>Runs the work on a thread of its own at low priority, so a snapshot never competes with what the user is doing.</summary>
+    private static Task<bool> RunQuietly(Func<bool> work)
+    {
+        var done = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        new Thread(() =>
+        {
+            try { done.SetResult(work()); }
+            catch (Exception ex) { done.SetException(ex); }
+        }) { IsBackground = true, Priority = ThreadPriority.BelowNormal, Name = "FastFind daily history" }.Start();
+        return done.Task;
+    }
+
+    /// <summary>Takes the day's snapshot. False when there already is one.</summary>
+    internal static bool Capture(IIndexService index, string storage, HistoryLocation location, DateTime day, CancellationToken ct)
+    {
+        string identity = PathUtil.FolderIdentity(location.Root);
+        if (location.Identity.Length == 0) location = location with { Identity = identity };
+        if (identity.Length != 0 && DiskHistory.Recorded(storage, location, day)) return false;
+        if (identity.Length == 0 || identity != location.Identity)
             throw new IOException("Tracked folder unavailable or replaced.");
-        var tree = await Measure(index, location.Root, ct, scheduled: true);
+        var clock = Stopwatch.StartNew();
+        var tree = MeasureForSchedule(index, location.Root, ct);
         if (tree.RootIdentity != location.Identity || PathUtil.FolderIdentity(location.Root) != location.Identity)
             throw new IOException("Folder identity changed.");
         var history = new DiskHistory(storage, tree);
         history.Record(day, ct, location.Days);
-        history.RecordFiles(day, ct, location.Days);
+        history.RecordFiles(day, ct, location.FileDays);
+        Logger.Info($"Daily history: recorded {location.Root} in {clock.Elapsed.TotalSeconds:F1}s");
+        return true;
     }
 
-    internal static async Task<SizeTree> Measure(IIndexService index, string root, CancellationToken ct, bool scheduled = false)
+    /// <summary>
+    /// Measures without anybody waiting for it, so it can afford to be strict: a half-finished index or an unreadable
+    /// folder would be saved as the day's baseline and look like deletions, so it gives up and is tried again later.
+    /// </summary>
+    private static SizeTree MeasureForSchedule(IIndexService index, string root, CancellationToken ct)
     {
         if (!Directory.Exists(root)) throw new DirectoryNotFoundException(root);
         var covering = index.Volumes.FirstOrDefault(v => v.Covers(root));
         if (covering?.Error != null) throw new IOException(covering.Error);
-        if (scheduled && covering == null && index.Volumes.Any(v => root.StartsWith(v.Root, StringComparison.OrdinalIgnoreCase)))
+        if (covering == null && index.Volumes.Any(v => root.StartsWith(v.Root, StringComparison.OrdinalIgnoreCase)))
             throw new IOException("Waiting for drive indexing to finish.");
-        if (scheduled && covering?.IsNetwork == true && covering.ProgressText.Length != 0)
-            throw new IOException("Waiting for network refresh.");
+        if (covering is { ProgressText.Length: > 0 }) throw new IOException("Waiting for the index to refresh.");
+        if (covering != null && SizeTreeLoader.FromIndex(index, root, ct) is { } tree) return tree;
+        // Reading a whole drive from disk takes minutes; not something to start unasked because the index went away for a moment.
+        if (HistoryLocation.IsWholeDrive(root)) throw new IOException("The index has nothing for this drive yet.");
+        return SizeTreeLoader.FromDisk(root, null, ct, requireComplete: true);
+    }
+
+    internal static async Task<SizeTree> Measure(IIndexService index, string root, CancellationToken ct)
+    {
+        if (!Directory.Exists(root)) throw new DirectoryNotFoundException(root);
+        var covering = index.Volumes.FirstOrDefault(v => v.Covers(root));
+        if (covering?.Error != null) throw new IOException(covering.Error);
         if (covering != null && await SizeTreeLoader.FromIndexAsync(index, root, null, ct) is { } tree) return tree;
-        return SizeTreeLoader.FromDisk(root, null, ct, requireComplete: scheduled);
+        return SizeTreeLoader.FromDisk(root, null, ct);
     }
 
     public void Dispose() { _timer.Stop(); _stop.Cancel(); }

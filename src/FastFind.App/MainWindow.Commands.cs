@@ -72,12 +72,12 @@ public partial class MainWindow
                     ViewModel.ActivePane = pane;
                     pane.SelectedTab = open;
                 });
-        foreach (var location in App.Settings.HistoryLocations)
+        foreach (var location in HistoryTracking.Planned(App.Settings, App.Index.Volumes))
             Add("Stop daily history", location.Root, () =>
             {
                 if (MessageBox.Show(this, $"Stop tracking {location.Root}? Existing snapshots will remain.", "Daily history",
                     MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
-                App.Settings.HistoryLocations.Remove(location);
+                HistoryTracking.SetDaily(App.Settings, App.Index.Volumes, location.Root, location.Identity, null);
                 App.Settings.Save();
             });
         foreach (var group in ViewModel.Sidebar)

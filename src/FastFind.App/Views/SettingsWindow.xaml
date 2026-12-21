@@ -72,6 +72,8 @@
             <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
                 <CheckBox x:Name="RemovableBox" Content="Index removable drives (USB)" Checked="OnOptionChanged" Unchecked="OnOptionChanged" />
                 <CheckBox x:Name="NetworkBox" Content="Index mapped network drives (slow)" Margin="20,0,0,0" Checked="OnOptionChanged" Unchecked="OnOptionChanged" />
+                <CheckBox x:Name="DailyHistoryBox" Content="Record disk history of local drives daily" Margin="20,0,0,0" Checked="OnOptionChanged" Unchecked="OnOptionChanged"
+                          ToolTip="Once a day, save what is on each indexed local drive, so Disk history can show what was added, grew or was deleted. Turning this off keeps what is already saved." />
             </StackPanel>
             <TextBlock Text="Network locations (scanned on a schedule, served from cache in between)" FontSize="12" FontWeight="SemiBold" Margin="0,4,0,4" />
             <DockPanel Margin="0,0,0,6">

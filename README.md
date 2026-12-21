@@ -119,10 +119,14 @@ the empty space stands in for the column headings. Each tab remembers which view
   Choose two recorded dates or compare a day with Current. The disk map uses its displayed measurement. Refresh the map
   to measure again. File changes use metadata, so edits preserving size and date can be missed. A unique size and date
   match between removed and added files is labelled a possible move. Access changes can look like removals.
-* **Record daily** opts the selected location into automatic folder and file snapshots while FastFind is running,
-  including in the tray. It checks after startup and every ten minutes, with one baseline per day. Select 7–365
-  recorded days of retention and press Compare. Snapshots are compressed under %LOCALAPPDATA%\FastFind\History.
-  Uncheck Record daily or use Stop daily history in the palette to stop tracking without deleting existing snapshots.
+* **Every indexed local drive is recorded once a day** while FastFind is running, including in the tray, so there is a
+  "before" to compare with. It checks shortly after startup and every ten minutes, keeps the first measurement of each
+  day, and takes it from the index at low priority (a second or so per drive, a few for a full C:). Folder totals are
+  kept for 90 recorded days and file lists, which are much larger, for 7. Allow up to about 1 GB for two million files.
+  Snapshots are compressed under %LOCALAPPDATA%\FastFind\History. Turn it off for all drives in Settings.
+* **Record daily** in the history window adds a folder or network location, or changes how long a drive is kept (7–365
+  recorded days; press Compare to apply). A drive's file lists never go back more than 7. Uncheck it, or use Stop
+  daily history in the palette, to leave a location out without deleting existing snapshots.
 * **Undo rename** in the sidebar checks identity and timestamps before reversing the latest tracked single rename.
   Up to 50 renames are remembered for the session. Bulk changes and shell transfers are excluded.
 

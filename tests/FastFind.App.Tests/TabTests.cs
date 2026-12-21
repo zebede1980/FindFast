@@ -55,7 +55,7 @@ internal sealed class StubIndex : IIndexService
 
     public bool IsRemote => false;
     public bool IsElevated => false;
-    public IReadOnlyList<VolumeInfo> Volumes => Array.Empty<VolumeInfo>();
+    public IReadOnlyList<VolumeInfo> Volumes { get; init; } = Array.Empty<VolumeInfo>();
     public event Action? VolumesChanged { add { } remove { } }
     public event Action? IndexChanged { add { } remove { } }
 
