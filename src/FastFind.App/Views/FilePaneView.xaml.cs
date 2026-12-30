@@ -534,6 +534,22 @@ public partial class FilePaneView : UserControl
 
     private bool _restoringSelection;
 
+    /// <summary>
+    /// The item last selected on the user's behalf (the folder Back came out of, a file just created). Folder sizes arrive
+    /// a moment after the list and reorder it when it is sorted by size, which would leave this item off screen.
+    /// </summary>
+    private string? _revealed;
+
+    private bool IsOnScreen(FileRow row)
+        => Scroller is { } scroller && List.ItemContainerGenerator.ContainerFromIndex(row.Position) is FrameworkElement { IsVisible: true } item
+           && item.TransformToAncestor(scroller).Transform(new Point()).Y is var y && y > -item.ActualHeight && y < scroller.ActualHeight;
+
+    private void ScrollIntoView(FileRow row)
+    {
+        if (ShowingTiles) Tiles.ScrollIntoView(row);
+        else Grid.ScrollIntoView(row);
+    }
+
     private void OnResultsChanged(FileTabViewModel vm)
     {
         // A binding or an early tile swap can clear selection before this handler gets to read it.
@@ -545,6 +561,9 @@ public partial class FilePaneView : UserControl
         bool hadFocus = list.IsKeyboardFocusWithin;
         var selected = vm.IsRefreshing ? SelectedItems.OfType<FileRow>().Select(row => row.FullPath).ToList() : [];
         string? pending = vm.PendingSelectName;
+        // Only while it is still what the user is looking at: having scrolled away or picked something else, they stay put.
+        bool follow = selected.Count == 1 && selected[0] == _revealed && List.SelectedItem is FileRow shown && IsOnScreen(shown);
+        if (!vm.IsRefreshing) _revealed = null;
         _restoringSelection = vm.IsRefreshing;
         try
         {
@@ -569,6 +588,11 @@ public partial class FilePaneView : UserControl
                 UpdateSelectionText(); // the grid has swapped its rows by now, so the count reflects the new list
                 if (offset > 0) Scroller?.ScrollToVerticalOffset(offset);
                 if (pending != null && !SelectByName(vm, pending)) Reselect(vm, selected, top);
+                if (follow && List.SelectedItem is FileRow moved && moved.FullPath == _revealed)
+                {
+                    List.UpdateLayout(); // the offset above has to take effect first, or it would undo this
+                    ScrollIntoView(moved);
+                }
                 if (hadFocus && !List.IsKeyboardFocusWithin) FocusGrid();
             });
             return;
@@ -590,6 +614,7 @@ public partial class FilePaneView : UserControl
         int i = vm.Results.IndexOfName(name);
         if (i < 0) return false;
         FocusRow(i, select: true);
+        _revealed = vm.Results[i].FullPath;
         return true;
     }
 
